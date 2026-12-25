@@ -43,4 +43,6 @@ Ordered by value. `docs/OVERNIGHT.md` works through this list.
 5. Optimizer comparison: DE, CMA-ES style, Bayesian; evaluations to feasibility
 6. ~~Per-device gm/Id view and design-space sensitivity~~ Done. A 10% change in each size, by central
    difference; checked where the scaling is known (power follows Ibias, bandwidth follows 1/Cc)
-7. Optional SKY130 model support, downloaded by the user
+7. ~~Optional SKY130 model support, downloaded by the user~~ Done: `circuit-sizer get-sky130`. The models are
+   converted to plain numbers, one card per geometry bin. Checked: drain currents equal the original files' on
+   88 device and bias points at three corners and three temperatures

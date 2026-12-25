@@ -26,6 +26,8 @@ python scripts/build_demo.py            # regenerate docs/index.html (slow, ~min
 - `circuit_sizer/server.py`: stdlib HTTP server and JSON API for the UI
 - `circuit_sizer/web/index.html`: the whole UI, no build step, no CDN
 - `circuit_sizer/models/generic180.lib`: BSIM3v3 cards
+- `circuit_sizer/process.py`: chooses transistor models; downloads and converts SKY130 (never commit those files)
+- `circuit_sizer/sensitivity.py`: effect of a 10% change in each size
 - `docs/PLAN.md`: design decisions and backlog. `docs/OVERNIGHT.md`: unattended-run prompt
 
 ## Rules
@@ -33,7 +35,7 @@ python scripts/build_demo.py            # regenerate docs/index.html (slow, ~min
 - **SPICE is the only source of truth.** Hand equations may seed the search. They never
   produce a number shown as a result.
 - Report a missed spec as missed. Never loosen a target, test tolerance or corner to get a pass.
-- The model cards are generic, not a foundry PDK. Keep saying so wherever results are shown.
+- The default model cards are generic, not a foundry PDK. Results always show `Process.note`, which says so.
 - Same seed, same answer. Keep parallel evaluation order-independent.
 - Everything in a netlist comes from validated numbers, never raw user strings.
 - SI units everywhere in Python and JSON. Format only at the edges (CLI, UI).

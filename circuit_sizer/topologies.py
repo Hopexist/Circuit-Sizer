@@ -40,14 +40,16 @@ class Device:
     dvth: float = 0.0  # random threshold shift, V
     dmu: float = 0.0  # random relative change in mobility
 
-    def card(self) -> str:
+    def card(self, model: str, units: int = 1) -> str:
         bulk = "0" if self.kind == "nch" else "vdd"
         # 0.5 um source/drain extension sets junction area and perimeter
-        a, p = self.w * 0.5e-6, 2 * (self.w + 0.5e-6)
+        w = self.w / units
+        a, p = w * 0.5e-6, 2 * (w + 0.5e-6)
+        many = f" m={units}" if units > 1 else ""
         mismatch = f" delvto={self.dvth:.5g} mulu0={1 + self.dmu:.6g}" if self.dvth or self.dmu else ""
         return (
-            f"{self.name} {self.d} {self.g} {self.s} {bulk} {self.kind} "
-            f"w={self.w:.4g} l={self.l:.4g} ad={a:.4g} as={a:.4g} pd={p:.4g} ps={p:.4g}{mismatch}"
+            f"{self.name} {self.d} {self.g} {self.s} {bulk} {model} "
+            f"w={w:.4g} l={self.l:.4g} ad={a:.4g} as={a:.4g} pd={p:.4g} ps={p:.4g}{many}{mismatch}"
         )
 
 
@@ -57,9 +59,9 @@ class Circuit:
     passives: tuple[tuple[str, str, str, float], ...]  # name, node, node, value
     ibias: float  # drawn from vdd into node "bias"
 
-    def cards(self, res: float = 1.0, cap: float = 1.0) -> str:
-        """Netlist lines; res and cap scale on-chip passives for process corners."""
-        lines = [d.card() for d in self.devices]
+    def cards(self, reference: Callable, res: float = 1.0, cap: float = 1.0) -> str:
+        """Netlist lines. reference(device) gives its model and unit count; res and cap scale on-chip passives for process corners."""
+        lines = [d.card(*reference(d)) for d in self.devices]
         lines += [f"{n} {a} {b} {v * (res if n[0] == 'R' else cap):.6g}"
                   for n, a, b, v in self.passives]
         lines.append(f"Ibias vdd bias {self.ibias:.6g}")

@@ -159,6 +159,7 @@ footer { color: var(--ink-2); font-size: 15px; margin-top: 40px; max-width: 80ch
         <label class="field"><span>Load</span><span class="box"><input name="cl" inputmode="decimal"><span>pF</span></span></label>
         <label class="field"><span>Supply</span><span class="box"><input name="vdd" inputmode="decimal"><span>V</span></span></label>
         <label class="field wide"><span>Then aim for</span><select name="objective" id="objective"></select></label>
+        <label class="field wide"><span>Transistor models</span><select name="process" id="process"></select></label>
         <label class="field wide" id="effortField"><span>Search effort</span><select name="effort">
           <option value="quick">Quick, about 20 seconds</option>
           <option value="normal">Normal, about a minute</option>
@@ -180,7 +181,7 @@ footer { color: var(--ink-2); font-size: 15px; margin-top: 40px; max-width: 80ch
       </div>
     </div>
     <div id="results"></div>
-    <footer>Every number here comes from ngspice, using generic 180&nbsp;nm BSIM3 models. They are not a foundry kit: good for learning the trade-offs, not for tape-out.</footer>
+    <footer>Every number here comes from ngspice. <span id="models"></span></footer>
   </main>
 </div>
 <div class="tip" id="tip" hidden></div>
@@ -437,6 +438,7 @@ function histogram(host, values, unit, title) {
 /* ---------- page ---------- */
 function headline() {
   const r = run(), specs = r.problem.specs;
+  $("models").textContent = r.problem.models || "";
   if (r.live) {
     const e = entry();
     $("headline").textContent = !e ? "Starting the search" : e.feasible ? `Meeting every target on ${show("power_w", e.nominal.power_w)}, still improving` : "Looking for a design that meets every target";
@@ -624,12 +626,12 @@ function fill(p, r) {
   F.topology.value = p.topology;
   for (const k in M) F[k].value = p.specs[k] != null ? plain(p.specs[k] * M[k].k) : "";
   $("more").open = Object.keys(p.specs).some(k => M[k].more);
-  F.cl.value = plain(p.cl * 1e12); F.vdd.value = p.vdd; F.objective.value = p.objective || "power_w";
+  F.cl.value = plain(p.cl * 1e12); F.vdd.value = p.vdd; F.objective.value = p.objective || "power_w"; F.process.value = p.process || "generic180";
   if (r) { F.robust.checked = r.robust; if (r.effort) F.effort.value = r.effort; }
 }
 function say(text, bad) { $("note").textContent = text; $("note").classList.toggle("problem", !!bad); }
 function readForm() {
-  const body = { topology: F.topology.value, specs: {}, objective: F.objective.value, effort: F.effort.value, robust: F.robust.checked };
+  const body = { topology: F.topology.value, specs: {}, objective: F.objective.value, process: F.process.value, effort: F.effort.value, robust: F.robust.checked };
   const read = (name, label, k) => {
     const v = Number(F[name].value.trim().replace(",", "."));
     if (!(v > 0) || !isFinite(v)) { if (F[name].closest("details")) F[name].closest("details").open = true; F[name].focus(); throw new Error(`${label} needs a number above zero.`); }
@@ -659,7 +661,7 @@ $("form").onsubmit = async e => {
     const { id } = await api("/api/jobs", body);
     state.job = id;
     stopPlay();
-    const live = { live: true, job: id, history: [], robust: body.robust, effort: body.effort, problem: { ...body, title: state.info.topologies[body.topology].title } };
+    const live = { live: true, job: id, history: [], robust: body.robust, effort: body.effort, problem: { ...body, title: state.info.topologies[body.topology].title, models: state.info.processes[body.process].note } };
     state.runs.push(live); select(state.runs.length - 1);
     busy(true); say("");
     await follow(live);
@@ -723,7 +725,9 @@ addEventListener("scroll", hideTip, { passive: true });
     if (!state.info.ngspice) say("ngspice is not installed. Run ./scripts/setup.sh, then reload.", true);
   }
   $("topology").innerHTML = Object.entries(titles).map(([k, t]) => `<option value="${esc(k)}">${esc(t)}</option>`).join("");
-  $("topology").onchange = () => { const t = state.info && state.info.topologies[F.topology.value]; if (t) fill({ topology: F.topology.value, specs: t.specs, cl: t.cl, vdd: 1.8, objective: F.objective.value }); };
+  const kits = state.info ? state.info.processes : { generic180: { title: "Generic 180 nm", installed: true }, sky130: { title: "SkyWater SKY130", installed: true } };
+  $("process").innerHTML = Object.entries(kits).map(([k, p]) => `<option value="${esc(k)}"${p.installed ? "" : " disabled"}>${esc(p.title)}${p.installed ? "" : ", run circuit-sizer get-sky130"}</option>`).join("");
+  $("topology").onchange = () => { const t = state.info && state.info.topologies[F.topology.value]; if (t) fill({ topology: F.topology.value, specs: t.specs, cl: t.cl, vdd: 1.8, objective: F.objective.value, process: F.process.value }); };
   if (state.info) { $("topology").onchange(); F.effort.value = "quick"; }
   else if (state.runs.length) {
     $("fields").disabled = true; $("go").hidden = true;

@@ -31,6 +31,14 @@ circuit-sizer run miller --gain 70 --gbw 20e6 --pm 60 --slew 10e6 --cl 2e-12 --o
 circuit-sizer report run.json -o report.html    # one self-contained page to share
 ```
 
+To use real foundry transistors, download SkyWater's open 130 nm models once (38 MB) and pick them in
+the app or on the command line:
+
+```bash
+circuit-sizer get-sky130
+circuit-sizer run miller --process sky130
+```
+
 `circuit-sizer run` exits with 0 when every target is met and 1 when one is missed.
 
 To see finished runs without installing anything, download `docs/index.html` and open it.
@@ -55,9 +63,11 @@ Three amplifiers are included: `miller` (two-stage, Miller-compensated), `ota` (
 
 ## Limits
 
-- The transistor models are generic 180 nm-class BSIM3 cards written for this project. They behave
-  plausibly but are **not a foundry PDK**. Do not tape out from these numbers.
-- Mismatch uses typical 180 nm coefficients, at the typical corner only. Offset is reported but cannot
+- The default transistor models are generic 180 nm-class BSIM3 cards written for this project. They
+  behave plausibly but are **not a foundry PDK**. Do not tape out from these numbers.
+- With SKY130 models the transistors are real, but wiring is left out and resistors and capacitors use
+  generic tolerances. Mismatch covers threshold and mobility only.
+- Mismatch is checked at the typical corner only. Offset is reported but cannot
   be a target yet.
 - No layout parasitics yet. See the backlog in [docs/PLAN.md](docs/PLAN.md).
 - The search is heuristic: a good design, not a proven optimum. Over four seeds on
@@ -65,7 +75,8 @@ Three amplifiers are included: `miller` (two-stage, Miller-compensated), `ota` (
 
 ## Development
 
-`pytest -q` runs the tests against real ngspice in about a minute. Design decisions are in
+`pytest -q` runs the tests against real ngspice in about three minutes. Run `circuit-sizer get-sky130`
+first, or the SKY130 tests are skipped. Design decisions are in
 [docs/PLAN.md](docs/PLAN.md).
 
 The UI font is Barlow Semi Condensed, under the SIL Open Font License

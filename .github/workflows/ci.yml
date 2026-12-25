@@ -14,5 +14,6 @@ jobs:
         with:
           python-version: "3.12"
       - run: ./scripts/setup.sh
+      - run: .venv/bin/circuit-sizer get-sky130
       - run: .venv/bin/ruff check .
       - run: .venv/bin/pytest -q

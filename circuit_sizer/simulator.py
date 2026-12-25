@@ -12,9 +12,9 @@ from pathlib import Path
 
 import numpy as np
 
+from .process import PROCESSES
 from .topologies import Circuit, Topology
 
-MODELS = Path(__file__).parent / "models" / "generic180.lib"
 TIMEOUT = 20.0
 
 
@@ -33,12 +33,13 @@ class Corner:
     cap: float = 1.0
     vdd_scale: float = 1.0
     temp: float = 27.0
+    speed: int = 0  # which corner file a foundry process uses
 
 
 def _corner(name, speed, vdd_scale, temp):
     """speed: +1 fast, -1 slow. Moves both device types, and on-chip R (15%) and C (10%)."""
     dv, ku = -0.03 * speed, 1 + 0.08 * speed
-    return Corner(name, dv, dv, ku, ku, 1 - 0.15 * speed, 1 - 0.10 * speed, vdd_scale, temp)
+    return Corner(name, dv, dv, ku, ku, 1 - 0.15 * speed, 1 - 0.10 * speed, vdd_scale, temp, speed)
 
 
 NOMINAL = Corner("Typical, 27 °C")
@@ -54,14 +55,14 @@ _MARK = "@@deck "
 _PRINT = re.compile(r"^\s*([@\w\[\]#().]+)\s*=\s*([-+\d.eE]+)\s*$", re.MULTILINE)
 
 
-def _header(circuit: Circuit, corner: Corner, vdd: float, cl: float) -> str:
+def _header(circuit: Circuit, corner: Corner, vdd: float, cl: float, process: str) -> str:
+    models = PROCESSES[process]
     supply = vdd * corner.vdd_scale
     return f"""* circuit-sizer
-.param dvtn={corner.dvtn:g} dvtp={corner.dvtp:g} kun={corner.kun:g} kup={corner.kup:g}
-.include "{MODELS}"
+{models.models(corner, circuit.devices)}
 .temp {corner.temp:g}
 Vdd vdd 0 {supply:g}
-{circuit.cards(corner.res, corner.cap)}
+{circuit.cards(models.reference, corner.res, corner.cap)}
 CL out 0 {cl:g}
 """
 
@@ -99,7 +100,7 @@ def step_window(topology: Topology, sizes: dict, cl: float) -> float:
 
 
 def netlist(circuit: Circuit, corner: Corner, vdd: float, cl: float, window: float,
-            extras: tuple[str, ...] = (), points: int = 60) -> str:
+            extras: tuple[str, ...] = (), points: int = 60, process: str = "generic180") -> str:
     """Bias point, open-loop AC, a follower step, then any extras, all on one circuit.
 
     For AC a huge L closes the loop at DC only and a huge C grounds inn. For the step
@@ -111,7 +112,7 @@ def netlist(circuit: Circuit, corner: Corner, vdd: float, cl: float, window: flo
     supply = vdd * corner.vdd_scale
     mid = supply / 2
     delay, edge = window * 0.05, window / 1000
-    return f"""{_header(circuit, corner, vdd, cl)}\
+    return f"""{_header(circuit, corner, vdd, cl, process)}\
 Vin inp 0 dc {mid:g} ac 1 pulse({mid - STEP / 2:g} {mid + STEP / 2:g} {delay:g} {edge:g} {edge:g} {window:g} 1)
 Lfb out inn 1e9
 Cfb inn cm 1e9
@@ -235,17 +236,18 @@ def input_range(vin: np.ndarray, vout: np.ndarray, tail: np.ndarray) -> tuple[fl
 
 
 def simulate_many(topology: Topology, jobs: list[tuple[dict, Corner]], cl: float,
-                  vdd: float, extras: tuple[str, ...] = ()) -> list[dict | None]:
+                  vdd: float, extras: tuple[str, ...] = (),
+                  process: str = "generic180") -> list[dict | None]:
     """All metrics for each (sizes, corner)."""
     return simulate_circuits(
         [(topology.build(sizes), corner, step_window(topology, sizes, cl)) for sizes, corner in jobs],
-        cl, vdd, extras)
+        cl, vdd, extras, process)
 
 
 def simulate_circuits(jobs: list[tuple[Circuit, Corner, float]], cl: float, vdd: float,
-                      extras: tuple[str, ...] = ()) -> list[dict | None]:
+                      extras: tuple[str, ...] = (), process: str = "generic180") -> list[dict | None]:
     """All metrics for each (circuit, corner, step window)."""
-    decks = [netlist(circuit, corner, vdd, cl, window, extras) for circuit, corner, window in jobs]
+    decks = [netlist(circuit, corner, vdd, cl, window, extras, process=process) for circuit, corner, window in jobs]
     return [
         result and _metrics(circuit, vdd * corner.vdd_scale, window, *result)
         for (circuit, corner, window), result in zip(jobs, run_ngspice(decks))
@@ -253,9 +255,10 @@ def simulate_circuits(jobs: list[tuple[Circuit, Corner, float]], cl: float, vdd:
 
 
 def simulate(topology: Topology, sizes: dict, cl: float, vdd: float,
-             corner: Corner = NOMINAL, extras: tuple[str, ...] = ()) -> dict | None:
+             corner: Corner = NOMINAL, extras: tuple[str, ...] = (),
+             process: str = "generic180") -> dict | None:
     """One design at one corner. None if the circuit does not bias up."""
-    return simulate_many(topology, [(sizes, corner)], cl, vdd, extras)[0]
+    return simulate_many(topology, [(sizes, corner)], cl, vdd, extras, process)[0]
 
 
 def _metrics(circuit: Circuit, supply: float, window: float, text: str,

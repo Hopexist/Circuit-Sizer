@@ -13,6 +13,7 @@ from scipy.optimize import differential_evolution
 
 from .cma import cma_es
 from .mismatch import monte_carlo
+from .process import PROCESSES
 from .sensitivity import sensitivity
 from .simulator import CORNERS, NOMINAL, netlist, simulate_many, step_window
 from .spec import EXTRAS, METRICS, NEEDS, Problem, Spec
@@ -125,7 +126,7 @@ class Sizer:
         parts = [jobs[i:i + chunk] for i in range(0, len(jobs), chunk)]
         p = self.problem
         extras = p.extras if extras is None else extras
-        done = self.pool.map(lambda part: simulate_many(self.topology, part, p.cl, p.vdd, extras), parts)
+        done = self.pool.map(lambda part: simulate_many(self.topology, part, p.cl, p.vdd, extras, p.process), parts)
         return [m for part in done for m in part]
 
     def _evaluate(self, points: list[np.ndarray], corners, stage: str) -> np.ndarray:
@@ -231,7 +232,8 @@ class Sizer:
             "sensitivity": effects,
             "step": nominal and _thin_step(nominal["step"]),
             "history": self.history,
-            "netlist": netlist(top.build(sizes), NOMINAL, p.vdd, p.cl, step_window(top, sizes, p.cl), EXTRAS),
+            "netlist": netlist(top.build(sizes), NOMINAL, p.vdd, p.cl, step_window(top, sizes, p.cl), EXTRAS,
+                               process=p.process),
         }
 
 
@@ -250,6 +252,7 @@ def problem_dict(p: Problem) -> dict:
         "topology": p.topology, "title": TOPOLOGIES[p.topology].title,
         "specs": {s.metric: s.target for s in p.specs},
         "cl": p.cl, "vdd": p.vdd, "objective": p.objective,
+        "process": p.process, "models": PROCESSES[p.process].note,
     }
 
 

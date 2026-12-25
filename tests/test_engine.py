@@ -3,13 +3,15 @@
 import json
 import math
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 
 import numpy as np
 import pytest
 
 from circuit_sizer.cli import eng, main
-from circuit_sizer.mismatch import A_MU, A_VT, monte_carlo
+from circuit_sizer.mismatch import A_MU, monte_carlo
 from circuit_sizer.optimizer import Sizer, sweep
+from circuit_sizer.process import PROCESSES, convert, drop_mismatch, resolve
 from circuit_sizer.sensitivity import sensitivity
 from circuit_sizer.simulator import (
     CORNERS,
@@ -25,6 +27,8 @@ from circuit_sizer.simulator import (
 )
 from circuit_sizer.spec import SAT_MARGIN, Problem, Spec
 from circuit_sizer.topologies import TOPOLOGIES
+
+needs_sky130 = pytest.mark.skipif(not PROCESSES["sky130"].available(), reason="run circuit-sizer get-sky130")
 
 
 def default_problem(key, **changes):
@@ -196,10 +200,11 @@ def test_search_only_runs_the_analyses_it_needs():
 # ---- mismatch
 
 
-@pytest.mark.parametrize("key", TOPOLOGIES)
-def test_monte_carlo_offset_follows_pelgrom(key):
-    top, x, p = TOPOLOGIES[key], hand_sizes(key), default_problem(key)
-    m = simulate(top, x, p.cl, 1.8)
+@pytest.mark.parametrize("process, key", [
+    *(("generic180", k) for k in TOPOLOGIES), pytest.param("sky130", "miller", marks=needs_sky130)])
+def test_monte_carlo_offset_follows_pelgrom(process, key):
+    top, x, p = TOPOLOGIES[key], hand_sizes(key), replace(default_problem(key), process=process)
+    m = simulate(top, x, p.cl, 1.8, process=process)
     with ThreadPoolExecutor(4) as pool:
         run = lambda workers: monte_carlo(p, top.build(x), step_window(top, x, p.cl), 1, workers, pool)
         mc = run(4)
@@ -209,12 +214,60 @@ def test_monte_carlo_offset_follows_pelgrom(key):
     variance = 0
     for name in ("M1", "M3", "M10") if key == "folded" else ("M1", "M3"):
         op, d = m["op"][name], devices[name]
-        errors = (A_VT * op["gm"]) ** 2 + (A_MU * op["id"]) ** 2
+        errors = (PROCESSES[process].a_vt(d.kind) * op["gm"]) ** 2 + (A_MU * op["id"]) ** 2
         variance += errors / (d.w * d.l) / m["op"]["M1"]["gm"] ** 2
     sigma = math.sqrt(variance)
     # 200 samples pin a standard deviation to about 5%, so allow three of those
     assert mc["offset_sigma_v"] == pytest.approx(sigma, rel=0.15)
-    assert mc["cmrr_p5_db"] < simulate(top, x, p.cl, 1.8, NOMINAL, ("rejection",))["cmrr_db"]
+    assert mc["cmrr_p5_db"] < simulate(top, x, p.cl, 1.8, NOMINAL, ("rejection",), process)["cmrr_db"]
+
+
+# ---- SKY130
+
+
+def test_foundry_card_conversion():
+    """Expressions become numbers, mismatch terms go, and each bin becomes one card."""
+    text = """.subckt dev d g s b l=1 w=1 mult=1
+mdev d g s b dev__model l={l} w={w}
+.model dev__model.0 nmos
+* a comment with x = 9
++ lmin = 1.5e-07 lmax = 1.0e-06 wmin = 1.0e-06 wmax = 1.0e-05
++ vth0 = {0.5+dev__vth0_diff_0+mc_mm_switch*agauss(0,1.0,1)*(dev__vth0_slope/sqrt(l*w*mult))}
++ toxe = {4.0e-09*dev__toxe_mult+MC_MM_SWITCH*AGAUSS(0,1.0,1)*(4.0e-09*1.2*(dev__toxe_slope/sqrt(l*w*mult)))}
+.model dev__model.1 nmos
++ lmin = 1.0e-06 lmax = 2.0e-06 wmin = 1.0e-06 wmax = 1.0e-05 vth0 = {-0.4-2e-2}
+.ends dev
+"""
+    first, second = convert(text, {"dev__vth0_diff_0": -0.02, "dev__toxe_mult": 0.95}, "dev", "nch")
+    assert first["name"] == "nch_0" and (first["lmin"], first["wmax"]) == (1.5e-7, 1e-5)
+    assert "vth0=0.48" in first["card"] and "toxe=3.8e-09" in first["card"] and "x=9" not in first["card"]
+    assert "vth0=-0.42" in second["card"]
+    assert drop_mismatch("1+mc_mm_switch*agauss(0,1,1)*(a/(b*c))+d") == "1+d"
+    with pytest.raises(ValueError):  # a missing parameter must stop the conversion, not become zero
+        resolve("{1+missing}", {})
+
+
+@needs_sky130
+def test_sky130_devices_behave():
+    top, x = TOPOLOGIES["miller"], hand_sizes("miller")
+    wide = {**x, "W3": 60e-6}  # makes M6 wider than any model bin
+    m6 = next(d for d in top.build(wide).devices if d.name == "M6")
+    assert PROCESSES["sky130"].reference(m6)[1] > 1
+    m = simulate(top, wide, top.cl, 1.8, process="sky130")
+    # parallel units must report one total current, or this sum would not close
+    from_supply = [d.name for d in top.build(wide).devices if d.s == "vdd"]
+    assert m["power_w"] / 1.8 == pytest.approx(sum(m["op"][n]["id"] for n in from_supply) + x["Ibias"], rel=0.01)
+    slow, fast = (simulate(top, x, top.cl, 1.8, replace(NOMINAL, speed=s), process="sky130") for s in (-1, 1))
+    # same current, so the slow corner's higher threshold shows up as more gate drive and less gm
+    assert slow["op"]["M3"]["vds"] > fast["op"]["M3"]["vds"] + 0.05
+
+
+@needs_sky130
+@pytest.mark.parametrize("key", TOPOLOGIES)
+def test_sizes_every_topology_in_sky130(key):
+    r = Sizer(replace(default_problem(key), process="sky130"), effort="quick").run()
+    assert r["feasible"] and all(c["feasible"] for c in r["corners"])
+    assert "SKY130" in r["problem"]["models"] and "Apache-2.0" in r["netlist"]
 
 
 # ---- sensitivity

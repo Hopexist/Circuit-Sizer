@@ -1,4 +1,4 @@
-"""Command line: run, ui, report."""
+"""Command line: run, ui, report, get-sky130."""
 
 from __future__ import annotations
 
@@ -9,6 +9,7 @@ import sys
 from pathlib import Path
 
 from .optimizer import EFFORTS, Cancelled, Sizer, sweep
+from .process import PROCESSES, ProcessMissing, install_sky130
 from .simulator import NgspiceMissing
 from .spec import METRICS, OBJECTIVES, Problem, Spec
 from .topologies import TOPOLOGIES
@@ -64,7 +65,7 @@ def print_result(r: dict) -> None:
               f"Offset sigma {eng(mc['offset_sigma_v'], 'V')}.")
     where = "at every corner" if r["robust"] else "at the typical corner (others not checked against)"
     verdict = f"All targets met {where}." if r["feasible"] else f"NOT all targets met {where}."
-    print(f"\n{verdict} {r['simulations']} simulations in {r['seconds']} s.")
+    print(f"\n{verdict} {r['simulations']} simulations in {r['seconds']} s.\n{r['problem']['models']}")
 
 
 def export_html(runs: list[dict], out: Path) -> None:
@@ -100,16 +101,18 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--vdd", type=float, default=1.8)
     run.add_argument("--objective", choices=OBJECTIVES, default="power_w")
     run.add_argument("--effort", choices=EFFORTS, default="normal")
-    run.add_argument("--nominal-only", action="store_true", help="skip corner hardening")
+    run.add_argument("--nominal-only", action="store_true", help="check the typical corner only")
     run.add_argument("--sweep", action="store_true", help="also trace power against bandwidth")
     run.add_argument("--seed", type=int, default=1)
     run.add_argument("--out", type=Path, help="write the full result as JSON")
+    run.add_argument("--process", choices=PROCESSES, default="generic180", help="transistor models")
     ui = sub.add_parser("ui", help="open the web app")
     ui.add_argument("--port", type=int, default=8180)
     ui.add_argument("--no-browser", action="store_true")
     rep = sub.add_parser("report", help="turn saved runs into one HTML file")
     rep.add_argument("runs", type=Path, nargs="+")
     rep.add_argument("-o", "--out", type=Path, default=Path("report.html"))
+    sub.add_parser("get-sky130", help="download SkyWater's open SKY130 transistor models (38 MB)")
     args = ap.parse_args(argv)
 
     try:
@@ -120,6 +123,9 @@ def main(argv: list[str] | None = None) -> int:
             export_html([json.loads(p.read_text()) for p in args.runs], args.out)
             print(f"Wrote {args.out}")
             return 0
+        if args.cmd == "get-sky130":
+            print(f"Installed SKY130 models in {install_sky130()}\nUse them with: circuit-sizer run miller --process sky130")
+            return 0
         top = TOPOLOGIES[args.topology]
         targets = dict(top.defaults)
         for flag, metric in FLAGS.items():
@@ -127,7 +133,7 @@ def main(argv: list[str] | None = None) -> int:
             if value is not None:
                 targets[metric] = value
         problem = Problem(args.topology, tuple(Spec(k, v) for k, v in targets.items()),
-                          cl=args.cl or top.cl, vdd=args.vdd, objective=args.objective)
+                          cl=args.cl or top.cl, vdd=args.vdd, objective=args.objective, process=args.process)
 
         def show(e):
             print(f"\r{e['stage']:<7} {e['simulations']:>6} simulations  "
@@ -146,7 +152,7 @@ def main(argv: list[str] | None = None) -> int:
             args.out.write_text(json.dumps(result))
             print(f"Wrote {args.out}")
         return 0 if result["feasible"] else 1
-    except (ValueError, NgspiceMissing) as err:
+    except (ValueError, NgspiceMissing, ProcessMissing) as err:
         print(f"circuit-sizer: {err}", file=sys.stderr)
         return 2
     except (KeyboardInterrupt, Cancelled):

@@ -5,6 +5,8 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, field
 
+from .process import PROCESSES
+
 # Analyses beyond the bias point, open-loop response and step. They cost time, so the
 # search runs only the ones a target needs; the final design always gets all of them.
 EXTRAS = ("rejection", "noise", "range")
@@ -70,6 +72,7 @@ class Problem:
     cl: float = 2e-12
     vdd: float = 1.8
     objective: str = "power_w"
+    process: str = "generic180"
     area_nudge: float = field(default=AREA_NUDGE)
 
     def __post_init__(self):
@@ -77,6 +80,10 @@ class Problem:
             raise ValueError("load capacitance must be between 10 fF and 1 nF")
         if not 1.2 <= self.vdd <= 2.0:
             raise ValueError("supply must be between 1.2 V and 2.0 V")
+        if self.process not in PROCESSES:
+            raise ValueError(f"unknown process {self.process!r}")
+        if not PROCESSES[self.process].available():
+            raise ValueError(f"{PROCESSES[self.process].title} models are not installed. Run: circuit-sizer get-sky130")
         if self.objective not in OBJECTIVES:
             raise ValueError(f"unknown objective {self.objective!r}")
         names = [s.metric for s in self.specs]

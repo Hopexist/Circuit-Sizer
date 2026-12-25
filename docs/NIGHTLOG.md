@@ -47,3 +47,19 @@
   increase in each size does to seven metrics, coloured by whether it helps.
 - **Measured:** power follows Ibias one for one; bandwidth and slew follow 1/Cc, softened by parasitics.
 - **Learned from it:** in the example op-amp, slew is limited by the output stage current, not the tail.
+
+## Item 7: SKY130 transistors
+
+- **Changed:** `circuit-sizer get-sky130` downloads a pinned, checksummed 38 MB package from PyPI and
+  converts its 1.8 V transistors. `--process sky130`, and a menu in the app, then use them.
+  Nothing from SkyWater is stored in this repository.
+- **Measured:** converted models give exactly the original files' currents (88 device and bias points,
+  three corners, three temperatures; altering a card on purpose does change them). At quick effort all
+  three amplifiers meet their default targets at every corner. The op-amp needs 74 µW, against about 60
+  with the generic models.
+- **Decided:** the PyPI package instead of the official 1.3 GB build. It is maintained by gdsfactory, not
+  SkyWater.
+- **Weak:** wiring is left out, on-chip R and C keep generic tolerances, and mismatch uses only
+  SkyWater's threshold term.
+- **Also fixed:** downloaded netlists now contain the models. Before, they pointed at a path on the
+  machine that made them, so they could not be run elsewhere.

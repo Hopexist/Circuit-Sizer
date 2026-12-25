@@ -18,6 +18,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from .optimizer import EFFORTS, Cancelled, Sizer, sweep
+from .process import PROCESSES
 from .spec import METRICS, OBJECTIVES, Problem, Spec
 from .topologies import TOPOLOGIES
 
@@ -108,7 +109,7 @@ def parse_request(body: dict) -> Job:
     problem = Problem(
         top.key, tuple(Spec(k, float(v)) for k, v in specs.items() if v is not None),
         cl=float(body.get("cl", top.cl)), vdd=float(body.get("vdd", 1.8)),
-        objective=body.get("objective", "power_w"),
+        objective=body.get("objective", "power_w"), process=body.get("process", "generic180"),
     )
     effort = body.get("effort", "quick")
     if effort not in EFFORTS:
@@ -124,6 +125,7 @@ def info() -> dict:
         "ngspice": shutil.which("ngspice") is not None,
         "topologies": {k: {"title": t.title, "specs": t.defaults, "cl": t.cl}
                        for k, t in TOPOLOGIES.items()},
+        "processes": {k: {"title": p.title, "note": p.note, "installed": p.available()} for k, p in PROCESSES.items()},
         "metrics": {k: {"label": m[0], "direction": m[1]} for k, m in METRICS.items()},
         "objectives": {k: v[0] for k, v in OBJECTIVES.items()},
     }
