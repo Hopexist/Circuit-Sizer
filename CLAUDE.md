@@ -21,7 +21,8 @@ python scripts/build_demo.py            # regenerate docs/index.html (slow, ~min
 - `circuit_sizer/spec.py`: `Spec`, `Problem`, and the cost function
 - `circuit_sizer/topologies.py`: netlist, design variables, hand calculation per amplifier
 - `circuit_sizer/simulator.py`: runs ngspice, turns raw output into metrics; corners live here
-- `circuit_sizer/optimizer.py`: global search, polish, corner hardening, power/speed sweep
+- `circuit_sizer/optimizer.py`: global search, refinement over corners, power/speed sweep
+- `circuit_sizer/cma.py`: CMA-ES. `circuit_sizer/mismatch.py`: Monte Carlo
 - `circuit_sizer/server.py`: stdlib HTTP server and JSON API for the UI
 - `circuit_sizer/web/index.html`: the whole UI, no build step, no CDN
 - `circuit_sizer/models/generic180.lib`: BSIM3v3 cards

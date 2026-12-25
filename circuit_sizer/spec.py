@@ -33,8 +33,9 @@ OBJECTIVES = {
 
 SAT_MARGIN = 0.05  # V each device must keep beyond Vdsat
 FAILED = 1e3  # cost of a candidate that does not simulate
-MISS = 1.0  # flat charge for missing any target, so a near miss never beats a pass
-PENALTY = 20.0  # large against any plausible change in the log10 objective
+# Charge per unit of relative shortfall. Doubling bandwidth costs about one doubling of power,
+# or 0.43 per unit in log10, so 4 keeps the optimum on the feasible side without a cliff.
+PENALTY = 4.0
 AREA_NUDGE = 0.03  # breaks ties so unused area does not grow for free
 
 
@@ -107,5 +108,8 @@ class Problem:
         # gain is already logarithmic; everything else spans decades
         goal = value / 20 if self.objective == "gain_db" else math.log10(max(value, 1e-30))
         goal = sign * goal + self.area_nudge * math.log10(metrics["area_m2"] / 1e-12)
-        miss = self.violation(metrics)
-        return goal + PENALTY * miss + (MISS if miss > 0 else 0.0)
+        return goal + PENALTY * self.violation(metrics)
+
+    def rank(self, metrics: dict | None) -> tuple[bool, float]:
+        """For picking a winner: any design that meets every target beats any that does not."""
+        return not self.feasible(metrics), self.cost(metrics)

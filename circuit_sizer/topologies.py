@@ -175,6 +175,60 @@ def _hand_miller(p) -> dict:
     }
 
 
+# ---------------------------------------------------------------- folded cascode
+
+
+def _build_folded(x: dict) -> Circuit:
+    w1, l1, w3, l3, w5, l5 = (snap(x[k]) for k in ("W1", "L1", "W3", "L3", "W5", "L5"))
+    w6, w8, lc, w10, l10 = (snap(x[k]) for k in ("W6", "W8", "Lc", "W10", "L10"))
+    # The reference branch runs at Ibias, the tail at four times that. K6 is the cascode
+    # current over the input-device current, so M3 and M4 carry 2 Ibias (1 + K6).
+    ref = snap(max(w5 / 4, WMIN))
+    wp = snap(max(w3 / (2 * (1 + x["K6"])), WMIN))
+    # Diodes at Dn (Dp) times the cascode's current density leave the devices behind it headroom.
+    wn_bias = snap(max(w8 / (2 * x["K6"] * x["Dn"]), WMIN))
+    wp_bias = snap(max(w6 / (2 * x["K6"] * x["Dp"]), WMIN))
+    return Circuit(
+        devices=(
+            Device("M1", "nch", "fa", "inp", "tail", w1, l1, "Input pair"),
+            Device("M2", "nch", "fb", "inn", "tail", w1, l1, "Input pair"),
+            Device("M3", "pch", "fa", "vbp", "vdd", w3, l3, "Folding source"),
+            Device("M4", "pch", "fb", "vbp", "vdd", w3, l3, "Folding source"),
+            Device("M5", "nch", "tail", "bias", "0", w5, l5, "Tail source"),
+            Device("M6", "pch", "x", "vcp", "fa", w6, lc, "P cascode"),
+            Device("M7", "pch", "out", "vcp", "fb", w6, lc, "P cascode"),
+            Device("M8", "nch", "x", "vcn", "ma", w8, lc, "N cascode"),
+            Device("M9", "nch", "out", "vcn", "mb", w8, lc, "N cascode"),
+            Device("M10", "nch", "ma", "x", "0", w10, l10, "Mirror load"),
+            Device("M11", "nch", "mb", "x", "0", w10, l10, "Mirror load"),
+            Device("M12", "nch", "bias", "bias", "0", ref, l5, "Bias diode"),
+            Device("M13", "nch", "vbp", "bias", "0", ref, l5, "Bias source"),
+            Device("M14", "pch", "vbp", "vbp", "vdd", wp, l3, "Bias diode"),
+            Device("M15", "nch", "vcn", "vcn", "0", wn_bias, lc, "Cascode bias"),
+            Device("M16", "pch", "vcn", "vbp", "vdd", wp, l3, "Bias source"),
+            Device("M17", "pch", "vcp", "vcp", "vdd", wp_bias, lc, "Cascode bias"),
+            Device("M18", "nch", "vcp", "bias", "0", ref, l5, "Bias source"),
+        ),
+        passives=(),
+        ibias=x["Ibias"],
+    )
+
+
+def _hand_folded(p) -> dict:
+    gm = 2 * math.pi * p.target("gbw_hz", 50e6) * p.cl * 1.2
+    itail = max(gm * 0.15, p.target("slew_v_s", 1e6) * p.cl)
+    side, k6 = itail / 2, 1.2
+    length = 0.4e-6
+    return {
+        "W1": _wl(KN, side, 0.15) * length, "L1": length,
+        "W3": _wl(KP, side * (1 + k6), 0.2) * length, "L3": length,
+        "W5": _wl(KN, itail, 0.2) * length, "L5": length,
+        "W6": _wl(KP, side * k6, 0.2) * length, "W8": _wl(KN, side * k6, 0.15) * length, "Lc": length,
+        "W10": _wl(KN, side * k6, 0.2) * length, "L10": length,
+        "K6": k6, "Dn": 6, "Dp": 6, "Ibias": itail / 4,
+    }
+
+
 _COMMON = (
     Var("W1", WMIN, 200e-6, "m"), Var("L1", LMIN, 2e-6, "m"),
     Var("W3", WMIN, 100e-6, "m"), Var("L3", LMIN, 2e-6, "m"),
@@ -203,6 +257,22 @@ TOPOLOGIES = {
         hand=_hand_ota,
         slew_guess=lambda x, cl: 2 * x["Ibias"] / cl,
         defaults={"gain_db": 40, "gbw_hz": 50e6, "pm_deg": 60, "slew_v_s": 20e6},
+        cl=1e-12,
+    ),
+    "folded": Topology(
+        key="folded",
+        title="Folded-cascode OTA",
+        variables=_COMMON + (
+            Var("W6", WMIN, 200e-6, "m"), Var("W8", WMIN, 100e-6, "m"), Var("Lc", LMIN, 1e-6, "m"),
+            Var("W10", WMIN, 100e-6, "m"), Var("L10", LMIN, 2e-6, "m"),
+            Var("K6", 0.6, 4, ""), Var("Dn", 2, 30, ""), Var("Dp", 2, 30, ""),
+            Var("Ibias", 0.25e-6, 250e-6, "A"),
+        ),
+        build=_build_folded,
+        hand=_hand_folded,
+        # the output can source no more than M4 delivers and sink no more than the mirror asks
+        slew_guess=lambda x, cl: 4 * x["Ibias"] * min(1, x["K6"]) / cl,
+        defaults={"gain_db": 70, "gbw_hz": 50e6, "pm_deg": 60, "slew_v_s": 20e6},
         cl=1e-12,
     ),
 }

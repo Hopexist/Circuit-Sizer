@@ -68,7 +68,9 @@ def test_cost_puts_any_pass_ahead_of_any_miss():
     base = {"gain_db": 40, "power_w": 1e-2, "area_m2": 1e-10, "sat_margin_v": SAT_MARGIN}
     near_miss = {**base, "gain_db": 39.999, "power_w": 2e-3}
     assert p.feasible(base) and not p.feasible(near_miss)
-    assert p.cost(base) < p.cost(near_miss) < p.cost(None)
+    assert p.rank(base) < p.rank(near_miss) < p.rank(None)
+    # and far from the edge the search is pulled back towards meeting the target
+    assert p.cost({**base, "gain_db": 20, "power_w": 2e-3}) > p.cost(base)
 
 
 @pytest.mark.parametrize("bad", [0, -1, math.nan, math.inf])
@@ -86,7 +88,8 @@ def test_open_loop_physics(key):
     top, x, cl = TOPOLOGIES[key], hand_sizes(key), TOPOLOGIES[key].cl
     m = simulate(top, x, cl, 1.8)
     assert m["op"]["M1"]["id"] == pytest.approx(m["op"]["M5"]["id"] / 2, rel=0.05)
-    supply = x["Ibias"] + m["op"]["M5"]["id"] + (m["op"]["M7"]["id"] if key == "miller" else 0)
+    from_supply = [d.name for d in top.build(x).devices if d.s == "vdd"]
+    supply = x["Ibias"] + sum(m["op"][name]["id"] for name in from_supply)
     assert m["power_w"] == pytest.approx(1.8 * supply, rel=0.01)
     c = x.get("Cc", cl)
     assert m["gbw_hz"] == pytest.approx(m["op"]["M1"]["gm"] / (2 * math.pi * c), rel=0.35)
@@ -128,6 +131,8 @@ def test_step_metrics_on_a_known_ramp():
 def test_slew_is_set_by_tail_current(key):
     top, x = TOPOLOGIES[key], hand_sizes(key)
     m = simulate(top, x, top.cl, 1.8)
+    if key == "folded":
+        assert m["op"]["M4"]["id"] > m["op"]["M5"]["id"]  # so the tail, not the fold, sets the limit
     # parasitics make the real amplifier slower than I/C, never faster than a little
     assert 0.5 < m["slew_v_s"] / top.slew_guess(x, top.cl) < 1.1
     assert m["step"]["overshoot"] < 0.15
@@ -198,10 +203,14 @@ def test_monte_carlo_offset_follows_pelgrom(key):
         run = lambda workers: monte_carlo(p, top.build(x), step_window(top, x, p.cl), 1, workers, pool)
         mc = run(4)
         assert run(1) == mc  # same seed, same answer, however the work is split
-    # refer every first-stage threshold and mobility error to the input
-    gm1, gm3, i = m["op"]["M1"]["gm"], m["op"]["M3"]["gm"], m["op"]["M1"]["id"]
-    s1, s3 = 1 / (x["W1"] * x["L1"]), 1 / (x["W3"] * x["L3"])
-    sigma = math.sqrt(A_VT**2 * (s1 + (gm3 / gm1) ** 2 * s3) + (A_MU * i / gm1) ** 2 * (s1 + s3))
+    # refer the threshold and mobility errors of every pair that matters to the input
+    devices = {d.name: d for d in top.build(x).devices}
+    variance = 0
+    for name in ("M1", "M3", "M10") if key == "folded" else ("M1", "M3"):
+        op, d = m["op"][name], devices[name]
+        errors = (A_VT * op["gm"]) ** 2 + (A_MU * op["id"]) ** 2
+        variance += errors / (d.w * d.l) / m["op"]["M1"]["gm"] ** 2
+    sigma = math.sqrt(variance)
     # 200 samples pin a standard deviation to about 5%, so allow three of those
     assert mc["offset_sigma_v"] == pytest.approx(sigma, rel=0.15)
     assert mc["cmrr_p5_db"] < simulate(top, x, p.cl, 1.8, NOMINAL, ("rejection",))["cmrr_db"]

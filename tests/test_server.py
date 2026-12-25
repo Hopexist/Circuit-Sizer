@@ -41,7 +41,7 @@ def test_serves_page_and_info(base):
     status, page = call(base + "/")
     assert status == 200 and b"Circuit Sizer" in page
     info = json.loads(call(base + "/api/info")[1])
-    assert set(info["topologies"]) == {"miller", "ota"}
+    assert set(info["topologies"]) == {"miller", "ota", "folded"}
 
 
 def test_does_not_serve_other_files(base):

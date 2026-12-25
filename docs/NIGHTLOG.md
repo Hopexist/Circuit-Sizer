@@ -23,3 +23,20 @@
   Slew sits right at its limit, and small bias devices make the tail current wander.
 - **Weak:** coefficients are typical values, not measured ones. Typical corner only. Offset cannot be a
   target yet, because Monte Carlo inside the search would cost 200 times more.
+
+## Item 0: quick effort too variable
+
+- **Changed:** corner hardening (DE) and polish (Nelder-Mead) became one CMA-ES refinement stage. The
+  penalty is softer, and the winner is picked feasible-first instead of through a jump in the cost.
+- **Measured**, worst-corner power on the example op-amp over six seeds, 4,240 simulations each:
+  before 65.2 to 77.4 µW (mean 69.8), after 63.7 to 68.8 µW (mean 65.1).
+- **Tried and dropped:** CMA-ES with the old cliff (three of 18 runs stuck above 140 µW), a DE/CMA-ES
+  mix, a shorter global search, a wider start.
+
+## Item 3: folded cascode
+
+- **Changed:** new `folded` amplifier: 18 transistors, 15 variables, and its bias network is real
+  transistors, not ideal voltages.
+- **Measured:** 70 dB, 50 MHz, 1 pF is met at every corner on 169 µW; the hand calculation draws
+  322 µW and misses gain and bandwidth. The five-transistor OTA cannot reach that gain at all.
+- **Added:** a test that the page can draw every device and show every metric the engine has.

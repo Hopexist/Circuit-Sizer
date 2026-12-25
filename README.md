@@ -40,18 +40,18 @@ To see finished runs without installing anything, download `docs/index.html` and
 1. **Hand calculation.** Square-law equations give a first guess.
 2. **Global search.** Differential evolution explores sizes on a log scale. Each candidate gets a
    real ngspice bias point, AC sweep and step response.
-3. **Corners.** A second search optimizes the worst case over five process, voltage and
-   temperature corners. A design tuned only at the typical corner usually fails at another one.
-4. **Polish.** Nelder-Mead takes out the last few percent.
-5. **Mismatch.** 200 copies with random device differences show the offset spread and yield.
+3. **Refinement.** CMA-ES improves the best candidate, judged by its worst case over five process,
+   voltage and temperature corners. A design tuned only at the typical corner usually fails at another.
+4. **Mismatch.** 200 copies with random device differences show the offset spread and yield.
 
-Missing any target costs more than any power saving, so a near miss never beats a pass. When the
+A design that meets every target always beats one that does not. When the
 targets are impossible, it says which ones it missed.
 
 You can also set targets for input noise, common-mode rejection, supply rejection and input range. The
 search runs those extra analyses only when a target needs them; the final design always gets them all.
 
-Two amplifiers are included: `miller` (two-stage, Miller-compensated) and `ota` (five-transistor).
+Three amplifiers are included: `miller` (two-stage, Miller-compensated), `ota` (five-transistor) and
+`folded` (folded cascode, with its bias network).
 
 ## Limits
 

@@ -1,4 +1,4 @@
-"""Search for sizes: global search, corner hardening, local polish."""
+"""Search for sizes: a global search at the typical corner, then refinement over all corners."""
 
 from __future__ import annotations
 
@@ -9,11 +9,12 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 
 import numpy as np
-from scipy.optimize import differential_evolution, minimize
+from scipy.optimize import differential_evolution
 
+from .cma import cma_es
 from .mismatch import monte_carlo
 from .simulator import CORNERS, NOMINAL, netlist, simulate_many, step_window
-from .spec import EXTRAS, FAILED, METRICS, NEEDS, Problem, Spec
+from .spec import EXTRAS, METRICS, NEEDS, Problem, Spec
 from .topologies import TOPOLOGIES
 
 CORE = ("gain_db", "bw_hz", "gbw_hz", "pm_deg", "slew_v_s", "power_w", "area_m2", "sat_margin_v")
@@ -28,15 +29,16 @@ class Cancelled(Exception):
 class Effort:
     population: int
     search_gens: int
-    harden_gens: int
-    polish_evals: int
+    refine_evals: int
 
 
 EFFORTS = {
-    "quick": Effort(40, 25, 12, 120),
-    "normal": Effort(64, 60, 30, 350),
-    "thorough": Effort(120, 150, 60, 900),
+    "quick": Effort(40, 25, 640),
+    "normal": Effort(64, 60, 2300),
+    "thorough": Effort(120, 150, 7000),
 }
+BATCH = 14  # candidates per CMA-ES generation
+WORST = (True, np.inf)
 
 
 def worst_case(results: list[dict | None]) -> dict | None:
@@ -102,7 +104,7 @@ class Sizer:
         self.span = np.log([v.hi for v in self.topology.variables]) - self.lo
         self.simulations = 0
         self.history: list[dict] = []
-        self.best: tuple[float, np.ndarray] = (np.inf, np.zeros(len(self.lo)))
+        self.best: tuple[tuple[bool, float], np.ndarray] = (WORST, np.zeros(len(self.lo)))
 
     # coordinates ----------------------------------------------------------
 
@@ -138,8 +140,9 @@ class Sizer:
             group = flat[i * len(corners):(i + 1) * len(corners)]
             judged = worst_case(group)
             costs[i] = self.problem.cost(judged)
-            if costs[i] < self.best[0] and costs[i] < FAILED:
-                self.best = (float(costs[i]), np.array(u))
+            rank = self.problem.rank(judged)
+            if rank < self.best[0] and judged is not None:
+                self.best = (rank, np.array(u))
                 self._record(stage, s, group[0], judged)
         return costs
 
@@ -168,41 +171,27 @@ class Sizer:
             mutation=(0.4, 0.9), recombination=0.8, rng=self.seed,
         )
 
-    def _polish(self, corners, evals):
-        start = self.best[1]
-        dim = len(start)
-        simplex = np.vstack([start, start + np.eye(dim) * np.where(start > 0.9, -0.04, 0.04)])
-        minimize(
-            lambda u: float(self._evaluate([u], corners, "polish")[0]), start,
-            method="Nelder-Mead", bounds=[(0, 1)] * dim,
-            options={"maxfev": evals, "initial_simplex": np.clip(simplex, 0, 1),
-                     "xatol": 1e-4, "fatol": 1e-5, "adaptive": True},
-        )
-
-    def _population(self, center, spread, rng):
-        pop = np.clip(center + rng.normal(0, spread, (self.effort.population, len(center))), 0, 1)
-        pop[0] = center
-        return pop
+    def _refine(self, corners, evaluations, spread, rng):
+        cma_es(lambda points: self._evaluate(points, corners, "refine"),
+               self.best[1], spread, evaluations, BATCH, rng)
 
     def search(self, start: dict | None = None) -> dict:
         """Returns the best sizes. `start` warm-starts from a nearby solution."""
         rng = np.random.default_rng(self.seed)
         eff = self.effort
+        corners = CORNERS if self.robust else (NOMINAL,)
         if start is None:
             hand = self.encode(self.topology.clip(self.topology.hand(self.problem)))
             pop = rng.random((eff.population, len(hand)))
-            half = eff.population // 2
-            pop[:half] = self._population(hand, 0.12, rng)[:half]
+            near = eff.population // 2
+            pop[:near] = np.clip(hand + rng.normal(0, 0.12, (near, len(hand))), 0, 1)
+            pop[0] = hand
             self._global((NOMINAL,), "search", pop, eff.search_gens)
         else:
-            self.best = (np.inf, self.encode(start))
-        corners = (NOMINAL,)
-        if self.robust or start is not None:
-            corners = CORNERS if self.robust else corners
-            center = self.best[1]
-            self.best = (np.inf, center)  # costs over corners are a different scale
-            self._global(corners, "harden", self._population(center, 0.06, rng), eff.harden_gens)
-        self._polish(corners, eff.polish_evals)
+            self.best = (WORST, self.encode(start))
+        if self.robust:
+            self.best = (WORST, self.best[1])  # judged over corners from here on
+        self._refine(corners, eff.refine_evals, 0.06, rng)
         return self.decode(self.best[1])
 
     # full run -------------------------------------------------------------

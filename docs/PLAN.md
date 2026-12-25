@@ -13,10 +13,10 @@ bandwidth, phase margin and power, adjust, repeat.
 | Device model | BSIM3v3, generic 180 nm-class | Level 1 has no weak inversion, so an optimizer "wins" by growing W forever. BSIM3 caps gm/Id near 26 /V |
 | Open-loop testbench | DC feedback through 1 GH, AC-grounded through 1 GF | Finds the operating point itself, leaves the AC loop open |
 | Global search | Differential evolution, log-scaled variables | No gradients, tolerates failed bias points, batches well |
-| Local polish | Nelder-Mead from the best point | Squeezes the last few percent |
-| Constraints | Relative shortfall, L1 penalty | One scale for dB, Hz and degrees; exact for a large enough weight |
+| Refinement | CMA-ES over all corners from the best point | Learns which sizes move together, runs in batches, ignores cost scale. Beat DE plus Nelder-Mead on the same budget |
+| Constraints | Relative shortfall, L1 penalty | One scale for dB, Hz and degrees; exact for a large enough weight. The winner is picked feasible-first, so the cost needs no cliff |
 | Bias sanity | Every device must keep 50 mV beyond Vdsat | Stops designs that meet AC specs in triode |
-| Robustness | Second polish on worst case over five PVT corners | Nominal-only optima sit on the constraint edge and fail at slow/hot |
+| Robustness | Refinement judges the worst case over five PVT corners | Nominal-only optima sit on the constraint edge and fail at slow/hot |
 | Slew rate | Measured on both edges of a follower step, for every candidate | Tail current over Cc read 14% high on the falling edge |
 | UI | One HTML file, stdlib server | Works offline; the same file is the static demo |
 
@@ -32,12 +32,12 @@ bandwidth, phase margin and power, adjust, repeat.
 
 Ordered by value. `docs/OVERNIGHT.md` works through this list.
 
-0. Quick effort varies by about 20% in power between seeds; tighten it without more simulations
+0. ~~Quick effort varies by about 20% in power between seeds~~ Done: 8% spread and 7% less power on the same budget
 1. ~~Input-referred noise (`.noise`) as a metric and a spec~~ Done. Integrated as a follower, where output
    noise equals input noise. Checked against the SPICE2 thermal and flicker equations
 2. ~~Monte Carlo mismatch (Pelgrom) on offset, rejection and yield~~ Done. 200 samples at the typical
    corner on every final design. Offset sigma checked against Pelgrom hand analysis
-3. Folded-cascode OTA topology
+3. ~~Folded-cascode OTA topology~~ Done, with its bias network as real transistors so corners are fair
 4. ~~CMRR, PSRR and input common-mode range~~ Done. CMRR checked by driving each input separately. Input
    range needs the tail current held as well as tracking
 5. Optimizer comparison: DE, CMA-ES style, Bayesian; evaluations to feasibility

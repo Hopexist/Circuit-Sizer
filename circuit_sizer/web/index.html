@@ -81,6 +81,7 @@ fieldset:disabled .box, fieldset:disabled select { background: none; border-colo
 .stage { background: var(--canvas); border-radius: 10px; overflow: hidden; }
 .draw { overflow-x: auto; background-image: radial-gradient(var(--dot) 1px, transparent 1.3px); background-size: 20px 20px; }
 .draw svg { display: block; width: 100%; min-width: 660px; max-height: 560px; }
+.draw svg.wide { min-width: 1000px; }
 .wire { stroke: var(--ink); stroke-width: 1.6; fill: none; stroke-linecap: round; stroke-linejoin: round; }
 .node { fill: var(--ink); }
 .gate { stroke: var(--poly); stroke-linecap: butt; fill: none; }
@@ -275,6 +276,26 @@ const LAYOUT = {
     text: [["in+", 182, 295, "end"], ["in−", 538, 295, "start"], ["out", 668, 202, "end"]],
   },
 };
+LAYOUT.folded = {
+    box: [5, 6, 1375, 580], wide: true, ground: 560,
+    at: { M12: [100, 470, 1], M13: [230, 470, -1], M14: [230, 110, 1], M16: [410, 110, -1], M15: [410, 470, 1], M17: [590, 110, 1], M18: [590, 470, -1],
+      M1: [690, 290, -1], M2: [870, 290, 1], M5: [780, 470, -1], M3: [1045, 110, 1], M4: [1205, 110, -1], M6: [1045, 255, 1], M7: [1205, 255, -1],
+      M8: [1045, 370, 1], M9: [1205, 370, -1], M10: [1045, 470, 1], M11: [1205, 470, -1] },
+    wires: ["M80 40H1205", "M80 560H1345",
+      "M100 40V184M100 216V434M100 506V560", "M100 405H150V470", "M136 470H194M165 470V518H715V470H744M530 518V470H554",
+      "M230 40V74M230 146V434M230 506V560", "M230 185H295V110M266 110H374M320 110V68H1125V110",
+      "M410 40V74M410 146V434M410 506V560", "M410 395H460V470H446M460 420H1125V370",
+      "M590 40V74M590 146V434M590 506V560", "M590 185H645V110H626M645 185V203H1125V255",
+      "M690 326V345H870V326M780 345V434M780 506V560", "M690 254V185H1045M870 254V163H1205", "M626 290H654M906 290H920",
+      "M1045 40V74M1045 146V219M1045 291V334M1045 406V434M1045 506V560", "M1205 40V74M1205 146V219M1205 291V334M1205 406V434M1205 506V560",
+      "M1081 110H1169M1081 255H1169M1081 370H1169M1081 470H1169", "M1045 312H955V525H1125V470",
+      "M1205 312H1345V414M1345 426V560"],
+    dots: [[100, 40], [230, 40], [410, 40], [590, 40], [1045, 40], [1205, 40], [100, 560], [230, 560], [410, 560], [590, 560], [780, 560], [1045, 560], [1205, 560], [1345, 560],
+      [100, 405], [150, 470], [165, 470], [530, 518], [230, 185], [295, 110], [320, 110], [1125, 110], [410, 395], [460, 420], [1125, 370], [590, 185], [645, 185], [1125, 255],
+      [780, 345], [1045, 185], [1205, 163], [1045, 312], [1205, 312], [1125, 470]],
+    source: [100, 200], cl: [1345, 420],
+    text: [["in+", 618, 295, "end"], ["in−", 926, 295, "start"], ["out", 1338, 302, "end"]],
+};
 const scale = (v, lo, hi, a, b) => a + (b - a) * Math.min(1, Math.max(0, Math.log(v / lo) / Math.log(hi / lo)));
 
 function mos(d, [x, y, side], op) {
@@ -313,9 +334,9 @@ function drawSchematic(d) {
   const [lx, ly] = L.cl;
   g += cap(lx, ly, true) + `<text class="nm" x="${lx + 20}" y="${ly - 8}" text-anchor="start"></text><text class="dim" x="${lx - 20}" y="${ly + 5}" text-anchor="end">${eng(r.problem.cl, "F")}</text>`;
   g += L.text.map(([t, x, y, a]) => `<text class="nm" x="${x}" y="${y}" text-anchor="${a}">${t}</text>`).join("");
-  g += `<text class="nm" x="74" y="45" text-anchor="end">${num(r.problem.vdd)} V</text><text class="nm" x="74" y="485" text-anchor="end">0 V</text>`;
+  g += `<text class="nm" x="74" y="45" text-anchor="end">${num(r.problem.vdd)} V</text><text class="nm" x="74" y="${(L.ground || 480) + 5}" text-anchor="end">0 V</text>`;
   g += d.devices.map(dev => L.at[dev.name] ? mos(dev, L.at[dev.name]) : "").join("");
-  $("draw").innerHTML = `<svg viewBox="${L.box.join(" ")}" role="group" aria-label="${esc(r.problem.title)} schematic. Symbol height follows W and thickness follows L, on a log scale.">${g}</svg>`;
+  $("draw").innerHTML = `<svg viewBox="${L.box.join(" ")}" class="${L.wide ? "wide" : ""}" role="group" aria-label="${esc(r.problem.title)} schematic. Symbol height follows W and thickness follows L, on a log scale.">${g}</svg>`;
   $("draw").querySelectorAll(".dev").forEach(el => {
     const dev = d.devices.find(q => q.name === el.dataset.dev), op = d.nominal && d.nominal.op[dev.name];
     const text = `<b>${esc(dev.name)}</b> ${esc(dev.role)}` + (op ? `<br>${eng(op.id, "A")}, gm ${eng(op.gm, "S")}<br>gm/Id ${num(op.gm / op.id)} per volt<br>${Math.round((op.vds - op.vdsat) * 1000)} mV beyond saturation` : "");
@@ -483,7 +504,7 @@ function charts(d) {
   const aim = r.problem.objective, k = M[aim].k, hist = r.history;
   if (hist.length > 1) {
     const marks = []; let last = "";
-    const label = { search: "Search", harden: "Corners", polish: "Polish" };
+    const label = { search: "Search", refine: r.robust ? "All corners" : "Refining", harden: "Corners", polish: "Polish" };
     hist.forEach(e => { if (e.stage !== last) { if (e.stage !== "search") marks.push({ x: e.simulations, label: label[e.stage] }); last = e.stage; } });
     const pts = hist.map(e => [e.simulations, e.nominal[aim] * k, e.feasible]);
     const vals = pts.map(p => p[1]), pad = aim === "gain_db" ? {} : { min: Math.min(...vals) / 1.3, max: Math.max(...vals) * 1.3 }, cur = pts[state.i];
