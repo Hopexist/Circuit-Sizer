@@ -1,0 +1,267 @@
+"""Run ngspice in batch mode and turn its output into metrics."""
+
+from __future__ import annotations
+
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+from dataclasses import dataclass
+from pathlib import Path
+
+import numpy as np
+
+from .topologies import Circuit, Topology
+
+MODELS = Path(__file__).parent / "models" / "generic180.lib"
+TIMEOUT = 20.0
+
+
+class NgspiceMissing(RuntimeError):
+    pass
+
+
+@dataclass(frozen=True)
+class Corner:
+    name: str
+    dvtn: float = 0.0
+    dvtp: float = 0.0
+    kun: float = 1.0
+    kup: float = 1.0
+    res: float = 1.0
+    cap: float = 1.0
+    vdd_scale: float = 1.0
+    temp: float = 27.0
+
+
+def _corner(name, speed, vdd_scale, temp):
+    """speed: +1 fast, -1 slow. Moves both device types, and on-chip R (15%) and C (10%)."""
+    dv, ku = -0.03 * speed, 1 + 0.08 * speed
+    return Corner(name, dv, dv, ku, ku, 1 - 0.15 * speed, 1 - 0.10 * speed, vdd_scale, temp)
+
+
+NOMINAL = Corner("Typical, 27 °C")
+CORNERS = (
+    NOMINAL,
+    _corner("Slow, 125 °C, low supply", -1, 0.9, 125.0),
+    _corner("Slow, −40 °C, low supply", -1, 0.9, -40.0),
+    _corner("Fast, 125 °C, high supply", +1, 1.1, 125.0),
+    _corner("Fast, −40 °C, high supply", +1, 1.1, -40.0),
+)
+
+_MARK = "@@deck "
+_PRINT = re.compile(r"^\s*([@\w\[\]#().]+)\s*=\s*([-+\d.eE]+)\s*$", re.MULTILINE)
+
+
+def _header(circuit: Circuit, corner: Corner, vdd: float, cl: float) -> str:
+    supply = vdd * corner.vdd_scale
+    return f"""* circuit-sizer
+.param dvtn={corner.dvtn:g} dvtp={corner.dvtp:g} kun={corner.kun:g} kup={corner.kup:g}
+.include "{MODELS}"
+.temp {corner.temp:g}
+Vdd vdd 0 {supply:g}
+{circuit.cards(corner.res, corner.cap)}
+CL out 0 {cl:g}
+"""
+
+
+STEP = 0.4  # V, follower test step
+
+
+def step_window(topology: Topology, sizes: dict, cl: float) -> float:
+    """Seconds allowed per edge: about twice the expected slewing plus settling time."""
+    return 4 * STEP / topology.slew_guess(sizes, cl)
+
+
+def netlist(circuit: Circuit, corner: Corner, vdd: float, cl: float, window: float,
+            points: int = 60) -> str:
+    """Bias point, open-loop AC, then a follower step, all on one circuit.
+
+    For AC a huge L closes the loop at DC only and a huge C grounds inn. For the step
+    both shrink to nothing, which wires the amplifier as a unity-gain follower.
+    """
+    saves = " ".join(
+        f"@{d.name.lower()}[{q}]" for d in circuit.devices for q in ("id", "gm", "vds", "vdsat")
+    )
+    mid = vdd * corner.vdd_scale / 2
+    delay, edge = window * 0.05, window / 1000
+    return f"""{_header(circuit, corner, vdd, cl)}\
+Vin inp 0 dc {mid:g} ac 1 pulse({mid - STEP / 2:g} {mid + STEP / 2:g} {delay:g} {edge:g} {edge:g} {window:g} 1)
+Lfb out inn 1e9
+Cfb inn 0 1e9
+.control
+set numdgt=7
+op
+print {saves} i(vdd) v(out)
+ac dec 20 10 10g
+wrdata ac.txt v(out)
+alter lfb=1e-15
+alter cfb=1e-21
+tran {window / points:g} {delay + 2 * window:g}
+linearize v(inp) v(out)
+wrdata step.txt v(inp) v(out)
+.endc
+.end
+"""
+
+
+def _run_decks(netlists: list[str]) -> tuple[list, bool]:
+    """Several decks in one ngspice process. Returns (results, finished cleanly)."""
+    exe = shutil.which("ngspice")
+    if exe is None:
+        raise NgspiceMissing("ngspice is not on PATH. Run ./scripts/setup.sh to install it.")
+    clean = True
+    with tempfile.TemporaryDirectory(prefix="sizer-") as tmp:
+        # spinit asks for 8 OpenMP threads, which fight each other across workers
+        script = ["* driver", "R1 a 0 1", ".control", "set num_threads=1"]
+        for i, text in enumerate(netlists):
+            Path(tmp, f"{i}.sp").write_text(
+                text.replace("ac.txt", f"{i}-ac.txt").replace("step.txt", f"{i}-step.txt"))
+            script += [f"echo {_MARK}{i}", f"source {i}.sp", "remcirc", "destroy all"]
+        script += [f"echo {_MARK}end", ".endc", ".end", ""]
+        Path(tmp, "driver.sp").write_text("\n".join(script))
+        try:
+            stdout = subprocess.run(
+                [exe, "-b", "-n", "driver.sp"], check=False, cwd=tmp, timeout=TIMEOUT,
+                env={**os.environ, "OMP_NUM_THREADS": "1", "OMP_WAIT_POLICY": "passive"},
+                capture_output=True, text=True, errors="replace",
+            ).stdout
+        except subprocess.TimeoutExpired as err:
+            stdout = (err.stdout or b"").decode(errors="replace")
+        logs = {}
+        for part in stdout.split(_MARK)[1:]:
+            label, _, body = part.partition("\n")
+            logs[label.strip()] = body
+        clean = "end" in logs
+        results = []
+        for i in range(len(netlists)):
+            try:
+                tables = [np.loadtxt(Path(tmp, f"{i}-{kind}.txt"), ndmin=2) for kind in ("ac", "step")]
+                ok = all(t.shape[0] >= 10 and np.isfinite(t).all() for t in tables)
+                results.append((logs[str(i)], *tables) if ok else None)
+            except (OSError, ValueError, KeyError):
+                results.append(None)
+    return results, clean
+
+
+def run_ngspice(netlists: list[str]) -> list[tuple[str, np.ndarray, np.ndarray] | None]:
+    """(log, AC table, step table) per deck, or None where the simulation failed.
+
+    Starting ngspice costs more than simulating one amplifier, so decks share a process.
+    If one deck takes the process down, the others are re-run alone.
+    """
+    results, clean = _run_decks(netlists)
+    if not clean and len(netlists) > 1:
+        results = [_run_decks([n])[0][0] for n in netlists]
+    return results
+
+
+def ac_metrics(freq: np.ndarray, h: np.ndarray) -> dict | None:
+    """Gain, bandwidth and phase margin from a complex open-loop response."""
+    mag = 20 * np.log10(np.maximum(np.abs(h), 1e-12))
+    phase = np.degrees(np.unwrap(np.angle(h)))
+    # The response starts non-inverting; anything else is a mis-biased circuit.
+    if abs(phase[0]) > 45 or mag[0] <= 0:
+        return None
+    below = np.nonzero(mag < 0)[0]
+    if below.size == 0:
+        return None
+    logf = np.log10(freq)
+
+    def crossing(level: float) -> float:
+        i = int(np.nonzero(mag < level)[0][0])
+        t = (mag[i - 1] - level) / (mag[i - 1] - mag[i])
+        return logf[i - 1] + t * (logf[i] - logf[i - 1])
+
+    lu = crossing(0.0)
+    return {
+        "gain_db": float(mag[0]),
+        "bw_hz": float(10 ** crossing(mag[0] - 3.0103)),
+        "gbw_hz": float(10**lu),
+        "pm_deg": float(180 + np.interp(lu, logf, phase)),
+        "freq": freq, "mag_db": mag, "phase_deg": phase,
+    }
+
+
+def simulate_many(topology: Topology, jobs: list[tuple[dict, Corner]], cl: float,
+                  vdd: float) -> list[dict | None]:
+    """All metrics for each (sizes, corner)."""
+    windows = [step_window(topology, sizes, cl) for sizes, _ in jobs]
+    circuits = [topology.build(sizes) for sizes, _ in jobs]
+    decks = [netlist(c, corner, vdd, cl, w) for c, (_, corner), w in zip(circuits, jobs, windows)]
+    return [
+        result and _metrics(circuit, vdd * corner.vdd_scale, w, *result)
+        for (_, corner), circuit, w, result in zip(jobs, circuits, windows, run_ngspice(decks))
+    ]
+
+
+def simulate(topology: Topology, sizes: dict, cl: float, vdd: float,
+             corner: Corner = NOMINAL) -> dict | None:
+    """One design at one corner. None if the circuit does not bias up."""
+    return simulate_many(topology, [(sizes, corner)], cl, vdd)[0]
+
+
+def _metrics(circuit: Circuit, supply: float, window: float, text: str, ac: np.ndarray,
+             step: np.ndarray) -> dict | None:
+    values = {k.lower(): float(v) for k, v in _PRINT.findall(text)}
+    metrics = ac_metrics(ac[:, 0], ac[:, 1] + 1j * ac[:, 2])
+    if metrics is None:
+        return None
+    try:
+        op = {
+            d.name: {q: abs(values[f"@{d.name.lower()}[{q}]"])
+                     for q in ("id", "gm", "vds", "vdsat")}
+            for d in circuit.devices
+        }
+        supply_current = abs(values["i(vdd)"])
+    except KeyError:
+        return None
+    edges = step_metrics(step[:, 0], step[:, 1], step[:, 3], window)
+    if edges is None:
+        return None
+    metrics.update(
+        power_w=supply_current * supply,
+        area_m2=circuit.area,
+        slew_v_s=min(edges["slew_rise_v_s"], edges["slew_fall_v_s"]),
+        step=edges,
+        sat_margin_v=min(o["vds"] - o["vdsat"] for o in op.values()),
+        op=op,
+    )
+    return metrics
+
+
+def _edge(t: np.ndarray, y: np.ndarray, v0: float, v1: float) -> tuple[float, float, float]:
+    """Slew (20% to 80%), overshoot and 1% settling time of one edge starting at t[0].
+
+    An edge that never arrives gets the average slope it did manage.
+    """
+    rel = (y - v0) / (v1 - v0)
+    size = abs(v1 - v0)
+    if rel.max() < 0.8:
+        return max(rel.max(), 1e-6) * size / (t[-1] - t[0]), 0.0, float(t[-1] - t[0])
+
+    def at(level):
+        i = max(int(np.argmax(rel >= level)), 1)
+        return t[i - 1] + (t[i] - t[i - 1]) * (level - rel[i - 1]) / (rel[i] - rel[i - 1])
+
+    late = np.nonzero(np.abs(rel - rel[-1]) > 0.01)[0]
+    settle = t[min(late[-1] + 1, len(t) - 1)] - t[0] if late.size else 0.0
+    return 0.6 * size / (at(0.8) - at(0.2)), max(0.0, rel.max() - 1), float(settle)
+
+
+def step_metrics(t: np.ndarray, vin: np.ndarray, vout: np.ndarray, window: float) -> dict | None:
+    delay = window * 0.05
+    rise = (t >= delay) & (t < delay + window)
+    fall = t >= delay + window
+    lo, hi = vin.min(), vin.max()
+    # A follower that is not near its input before the step is not following.
+    if abs(vout[0] - lo) > 0.1:
+        return None
+    up = _edge(t[rise], vout[rise], lo, hi)
+    down = _edge(t[fall], vout[fall], float(vout[rise][-1]), lo)
+    return {
+        "t": t, "vin": vin, "vout": vout,
+        "slew_rise_v_s": float(up[0]), "slew_fall_v_s": float(down[0]),
+        "overshoot": float(max(up[1], down[1])), "settle_s": max(up[2], down[2]),
+    }

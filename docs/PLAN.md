@@ -1,0 +1,41 @@
+# Plan
+
+## Goal
+
+Automate the loop an analog designer runs by hand: guess sizes, simulate, look at gain,
+bandwidth, phase margin and power, adjust, repeat.
+
+## Decisions
+
+| Question | Choice | Why |
+|---|---|---|
+| Simulator interface | One `ngspice -b` process per candidate | About 10 ms each, crash-isolated, no shared-library binding |
+| Device model | BSIM3v3, generic 180 nm-class | Level 1 has no weak inversion, so an optimizer "wins" by growing W forever. BSIM3 caps gm/Id near 26 /V |
+| Open-loop testbench | DC feedback through 1 GH, AC-grounded through 1 GF | Finds the operating point itself, leaves the AC loop open |
+| Global search | Differential evolution, log-scaled variables | No gradients, tolerates failed bias points, batches well |
+| Local polish | Nelder-Mead from the best point | Squeezes the last few percent |
+| Constraints | Relative shortfall, L1 penalty | One scale for dB, Hz and degrees; exact for a large enough weight |
+| Bias sanity | Every device must keep 50 mV beyond Vdsat | Stops designs that meet AC specs in triode |
+| Robustness | Second polish on worst case over five PVT corners | Nominal-only optima sit on the constraint edge and fail at slow/hot |
+| Slew rate | Measured on both edges of a follower step, for every candidate | Tail current over Cc read 14% high on the falling edge |
+| UI | One HTML file, stdlib server | Works offline; the same file is the static demo |
+
+## Phases
+
+1. Models and testbench, checked against textbook behaviour
+2. Engine: spec, topologies, simulator, optimizer
+3. CLI and tests
+4. Web UI: live schematic, replay, response plots, corners
+5. Static demo and CI
+
+## Backlog
+
+Ordered by value. `docs/OVERNIGHT.md` works through this list.
+
+1. Input-referred noise (`.noise`) as a metric and a spec
+2. Monte Carlo mismatch (Pelgrom) on offset and gain, with yield
+3. Folded-cascode OTA topology
+4. CMRR, PSRR and input common-mode range
+5. Optimizer comparison: DE, CMA-ES style, Bayesian; evaluations to feasibility
+6. Per-device gm/Id view and design-space sensitivity
+7. Optional SKY130 model support, downloaded by the user

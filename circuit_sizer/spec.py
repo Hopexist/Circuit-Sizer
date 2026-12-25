@@ -1,0 +1,96 @@
+"""What the user wants: targets, an objective, and one number to minimize."""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, field
+
+# key -> (label, direction, unit)
+METRICS = {
+    "gain_db": ("DC gain", "min", "dB"),
+    "gbw_hz": ("Unity-gain bandwidth", "min", "Hz"),
+    "pm_deg": ("Phase margin", "min", "deg"),
+    "slew_v_s": ("Slew rate", "min", "V/s"),
+    "power_w": ("Power", "max", "W"),
+    "area_m2": ("Active area", "max", "m2"),
+}
+OBJECTIVES = {
+    "power_w": ("Lowest power", +1),
+    "area_m2": ("Smallest area", +1),
+    "gbw_hz": ("Highest bandwidth", -1),
+    "gain_db": ("Highest gain", -1),
+}
+
+SAT_MARGIN = 0.05  # V each device must keep beyond Vdsat
+FAILED = 1e3  # cost of a candidate that does not simulate
+MISS = 1.0  # flat charge for missing any target, so a near miss never beats a pass
+PENALTY = 20.0  # large against any plausible change in the log10 objective
+AREA_NUDGE = 0.03  # breaks ties so unused area does not grow for free
+
+
+@dataclass(frozen=True)
+class Spec:
+    metric: str
+    target: float
+
+    def __post_init__(self):
+        if self.metric not in METRICS:
+            raise ValueError(f"unknown metric {self.metric!r}")
+        if not (math.isfinite(self.target) and self.target > 0):
+            raise ValueError(f"{self.metric} target must be a positive number")
+
+    @property
+    def direction(self) -> str:
+        return METRICS[self.metric][1]
+
+    def shortfall(self, value: float) -> float:
+        """Relative miss; 0 when met."""
+        miss = self.target - value if self.direction == "min" else value - self.target
+        return max(0.0, miss / self.target)
+
+    def met(self, value: float) -> bool:
+        return self.shortfall(value) <= 0.0
+
+
+@dataclass(frozen=True)
+class Problem:
+    topology: str
+    specs: tuple[Spec, ...]
+    cl: float = 2e-12
+    vdd: float = 1.8
+    objective: str = "power_w"
+    area_nudge: float = field(default=AREA_NUDGE)
+
+    def __post_init__(self):
+        if not 1e-14 <= self.cl <= 1e-9:
+            raise ValueError("load capacitance must be between 10 fF and 1 nF")
+        if not 1.2 <= self.vdd <= 2.0:
+            raise ValueError("supply must be between 1.2 V and 2.0 V")
+        if self.objective not in OBJECTIVES:
+            raise ValueError(f"unknown objective {self.objective!r}")
+        names = [s.metric for s in self.specs]
+        if len(set(names)) != len(names):
+            raise ValueError("each metric can have only one target")
+
+    def target(self, metric: str, default: float) -> float:
+        return next((s.target for s in self.specs if s.metric == metric), default)
+
+    def violation(self, metrics: dict | None) -> float:
+        if metrics is None:
+            return math.inf
+        total = sum(s.shortfall(metrics[s.metric]) for s in self.specs)
+        return total + max(0.0, SAT_MARGIN - metrics["sat_margin_v"]) / 0.1
+
+    def feasible(self, metrics: dict | None) -> bool:
+        return self.violation(metrics) <= 0.0
+
+    def cost(self, metrics: dict | None) -> float:
+        if metrics is None:
+            return FAILED
+        sign = OBJECTIVES[self.objective][1]
+        value = metrics[self.objective]
+        # gain is already logarithmic; everything else spans decades
+        goal = value / 20 if self.objective == "gain_db" else math.log10(max(value, 1e-30))
+        goal = sign * goal + self.area_nudge * math.log10(metrics["area_m2"] / 1e-12)
+        miss = self.violation(metrics)
+        return goal + PENALTY * miss + (MISS if miss > 0 else 0.0)
