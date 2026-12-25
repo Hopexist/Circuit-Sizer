@@ -32,7 +32,8 @@ bandwidth, phase margin and power, adjust, repeat.
 
 Ordered by value. `docs/OVERNIGHT.md` works through this list.
 
-0. ~~Quick effort varies by about 20% in power between seeds~~ Done: 8% spread and 7% less power on the same budget
+0. ~~Quick effort varies by about 20% in power between seeds~~ Done: 7% less power over six seeds on the
+   same budget. Over ten seeds the spread is still 64 to 73 µW
 1. ~~Input-referred noise (`.noise`) as a metric and a spec~~ Done. Integrated as a follower, where output
    noise equals input noise. Checked against the SPICE2 thermal and flicker equations
 2. ~~Monte Carlo mismatch (Pelgrom) on offset, rejection and yield~~ Done. 200 samples at the typical

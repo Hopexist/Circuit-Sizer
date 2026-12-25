@@ -1,5 +1,41 @@
 # Night log
 
+## Summary
+
+**The whole backlog is done, and everything is on `claude/funny-ptolemy-3zorjq`.** No pull request was
+opened, and `main` was not touched.
+
+**New since last night**
+
+- A third amplifier: folded cascode, 18 transistors including its bias network.
+- Targets for noise, common-mode rejection, supply rejection and input range.
+- 200 random-mismatch copies of every final design, with offset spread and yield.
+- Optional real foundry transistors: `circuit-sizer get-sky130`, then pick SKY130.
+- A table of what each size controls, and inversion and headroom for each device.
+- A comparison of six optimizers: [OPTIMIZERS.md](OPTIMIZERS.md).
+
+**Numbers** (simulated, generic models, default targets)
+
+| | Before | After |
+|---|---|---|
+| Op-amp, quick effort, worst-corner power, mean of six seeds | 69.8 µW | 65.1 µW |
+| Demo op-amp, normal effort, typical power | 57.5 µW | 55.8 µW |
+| Quick runs that met every target, three amplifiers, ten seeds each | not measured | 30 of 30 |
+
+**What is weak**
+
+- **Yield.** The demo op-amp passes every corner, but only 133 of its 200 mismatch copies do. Lowest power
+  leaves no margin. Yield is reported, not optimized.
+- **Spread.** Quick effort still varies between seeds: 64 to 73 µW for the op-amp, 181 to 223 µW for the
+  folded cascode.
+- **Folded cascode at 200 MHz** misses its targets in the demo's power sweep, and is shown as a miss.
+
+**Decisions to check**
+
+1. SKY130 comes from a 38 MB PyPI package by gdsfactory, not SkyWater's own 1.3 GB build.
+2. Flicker noise in the generic models is my estimate of typical parts, not measured data.
+3. We keep evolution followed by CMA-ES, although CMA-ES alone did slightly better at the typical corner.
+
 ## Items 1 and 4: noise, CMRR, PSRR, input range
 
 - **Changed:** four new metrics, usable as targets in the CLI and UI, plus noise and rejection charts.
@@ -81,3 +117,9 @@
 - **Decided:** keep the mix, because the gap is small and the comparison leaves out the five corners.
 - **Worth trying next:** CMA-ES alone, from the hand calculation, judged over all corners.
 - Run times are left out of the table because other jobs shared the machine.
+
+## Final pass: ten seeds
+
+- **Measured**, quick effort, worst-corner power: op-amp 63.7 to 73.3 µW (mean 66.4), OTA 105.4 to 110.5
+  (mean 107.8), folded cascode 180.7 to 223.1 (mean 192.0). All 30 runs met every target.
+- **Corrects item 0:** its six seeds suggested a spread of 8%. Ten seeds show about 15%.

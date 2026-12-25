@@ -10,11 +10,14 @@ The example above: a two-stage op-amp driving 2 pF from 1.8 V.
 
 | | Target | Hand calculation | Sized | Worst corner |
 |---|---|---|---|---|
-| DC gain | at least 70 dB | 80.1 dB | 72.6 dB | 71.6 dB |
-| Unity-gain bandwidth | at least 20 MHz | 14.8 MHz (misses) | 29.3 MHz | 21.4 MHz |
-| Phase margin | at least 60° | 67.5° | 69.8° | 60.5° |
-| Slew rate | at least 10 V/µs | 14.5 V/µs | 10.3 V/µs | 10.0 V/µs |
-| Power | lowest | 167 µW | 57.5 µW | 64.0 µW |
+| DC gain | at least 70 dB | 80.1 dB | 71.4 dB | 70.4 dB |
+| Unity-gain bandwidth | at least 20 MHz | 14.8 MHz (misses) | 28.0 MHz | 20.5 MHz |
+| Phase margin | at least 60° | 67.5° | 69.0° | 60.1° |
+| Slew rate | at least 10 V/µs | 14.5 V/µs | 10.4 V/µs | 10.0 V/µs |
+| Power | lowest | 167 µW | 55.8 µW | 61.8 µW |
+
+Lowest power leaves little spare: with random mismatch added, 133 of 200 copies of this design still
+meet every target. Ask for more than you need if yield matters.
 
 ## Run it
 
@@ -70,8 +73,9 @@ Three amplifiers are included: `miller` (two-stage, Miller-compensated), `ota` (
 - Mismatch is checked at the typical corner only. Offset is reported but cannot
   be a target yet.
 - No layout parasitics yet. See the backlog in [docs/PLAN.md](docs/PLAN.md).
-- The search is heuristic: a good design, not a proven optimum. Over four seeds on
-  the example, power landed between 57 and 61 µW at normal effort and 58 and 70 µW at quick effort.
+- The search is heuristic: a good design, not a proven optimum. At quick effort over ten seeds, all three
+  amplifiers met their default targets every time, but worst-corner power varied: 64 to 73 µW for the
+  op-amp, 105 to 111 µW for the OTA and 181 to 223 µW for the folded cascode.
 
 ## Development
 
