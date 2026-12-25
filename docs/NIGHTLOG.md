@@ -71,3 +71,13 @@
 - **Clean clone:** the README steps work from a fresh clone. ngspice was already installed, so its
   installation was not exercised there.
 - **Dead code:** vulture found nothing to remove.
+
+## Item 5: optimizer comparison
+
+- **Changed:** `scripts/compare_optimizers.py` and [OPTIMIZERS.md](OPTIMIZERS.md): six methods, three
+  amplifiers, eight seeds, typical corner.
+- **Measured:** our mix always meets the targets but is not the best here. CMA-ES alone uses 0.4% to 1.6%
+  less power (median), with one bad run in 24.
+- **Decided:** keep the mix, because the gap is small and the comparison leaves out the five corners.
+- **Worth trying next:** CMA-ES alone, from the hand calculation, judged over all corners.
+- Run times are left out of the table because other jobs shared the machine.

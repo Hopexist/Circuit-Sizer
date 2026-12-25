@@ -40,7 +40,7 @@ Ordered by value. `docs/OVERNIGHT.md` works through this list.
 3. ~~Folded-cascode OTA topology~~ Done, with its bias network as real transistors so corners are fair
 4. ~~CMRR, PSRR and input common-mode range~~ Done. CMRR checked by driving each input separately. Input
    range needs the tail current held as well as tracking
-5. Optimizer comparison: DE, CMA-ES style, Bayesian; evaluations to feasibility
+5. ~~Optimizer comparison: DE, CMA-ES style, Bayesian; evaluations to feasibility~~ Done: [OPTIMIZERS.md](OPTIMIZERS.md)
 6. ~~Per-device gm/Id view and design-space sensitivity~~ Done. A 10% change in each size, by central
    difference; checked where the scaling is known (power follows Ibias, bandwidth follows 1/Cc)
 7. ~~Optional SKY130 model support, downloaded by the user~~ Done: `circuit-sizer get-sky130`. The models are
