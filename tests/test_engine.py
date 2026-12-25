@@ -2,11 +2,13 @@
 
 import json
 import math
+from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 import pytest
 
 from circuit_sizer.cli import eng, main
+from circuit_sizer.mismatch import A_MU, A_VT, monte_carlo
 from circuit_sizer.optimizer import Sizer, sweep
 from circuit_sizer.simulator import (
     CORNERS,
@@ -183,6 +185,26 @@ def test_search_only_runs_the_analyses_it_needs():
     assert p.extras == ("noise",)
     r = Sizer(p, effort="quick").run()
     assert r["feasible"] and max(c["metrics"]["noise_v"] for c in r["corners"]) <= 100e-6
+
+
+# ---- mismatch
+
+
+@pytest.mark.parametrize("key", TOPOLOGIES)
+def test_monte_carlo_offset_follows_pelgrom(key):
+    top, x, p = TOPOLOGIES[key], hand_sizes(key), default_problem(key)
+    m = simulate(top, x, p.cl, 1.8)
+    with ThreadPoolExecutor(4) as pool:
+        run = lambda workers: monte_carlo(p, top.build(x), step_window(top, x, p.cl), 1, workers, pool)
+        mc = run(4)
+        assert run(1) == mc  # same seed, same answer, however the work is split
+    # refer every first-stage threshold and mobility error to the input
+    gm1, gm3, i = m["op"]["M1"]["gm"], m["op"]["M3"]["gm"], m["op"]["M1"]["id"]
+    s1, s3 = 1 / (x["W1"] * x["L1"]), 1 / (x["W3"] * x["L3"])
+    sigma = math.sqrt(A_VT**2 * (s1 + (gm3 / gm1) ** 2 * s3) + (A_MU * i / gm1) ** 2 * (s1 + s3))
+    # 200 samples pin a standard deviation to about 5%, so allow three of those
+    assert mc["offset_sigma_v"] == pytest.approx(sigma, rel=0.15)
+    assert mc["cmrr_p5_db"] < simulate(top, x, p.cl, 1.8, NOMINAL, ("rejection",))["cmrr_db"]
 
 
 # ---- optimizer

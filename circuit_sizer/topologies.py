@@ -37,14 +37,17 @@ class Device:
     w: float
     l: float
     role: str
+    dvth: float = 0.0  # random threshold shift, V
+    dmu: float = 0.0  # random relative change in mobility
 
     def card(self) -> str:
         bulk = "0" if self.kind == "nch" else "vdd"
         # 0.5 um source/drain extension sets junction area and perimeter
         a, p = self.w * 0.5e-6, 2 * (self.w + 0.5e-6)
+        mismatch = f" delvto={self.dvth:.5g} mulu0={1 + self.dmu:.6g}" if self.dvth or self.dmu else ""
         return (
             f"{self.name} {self.d} {self.g} {self.s} {bulk} {self.kind} "
-            f"w={self.w:.4g} l={self.l:.4g} ad={a:.4g} as={a:.4g} pd={p:.4g} ps={p:.4g}"
+            f"w={self.w:.4g} l={self.l:.4g} ad={a:.4g} as={a:.4g} pd={p:.4g} ps={p:.4g}{mismatch}"
         )
 
 

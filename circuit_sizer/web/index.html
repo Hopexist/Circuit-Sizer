@@ -388,6 +388,29 @@ function chart(host, o) {
   });
 }
 
+/* values share one unit; bins are centred on zero so symmetry is easy to judge */
+function histogram(host, values, unit, title) {
+  const W = Math.max(300, host.clientWidth - 24), H = 260, L = 44, R = 14, T = 12, B = 44;
+  const reach = Math.max(...values.map(Math.abs)) || 1, step = niceTicks(0, reach, 7)[1];
+  const side = Math.ceil(reach / step + 0.5) - 1, bins = Array(2 * side + 1).fill(0);
+  values.forEach(v => { bins[Math.round(v / step) + side]++; });
+  const top = Math.max(...bins), slot = (W - L - R) / bins.length, bar = Math.min(24, slot - 2), Y = lin(0, top, H - B, T);
+  const span = i => `${num((i - side - 0.5) * step)} to ${num((i - side + 0.5) * step)} ${unit}`;
+  let g = niceTicks(0, top, 5).filter(Number.isInteger).map(v => `<path d="M${L} ${Y(v)}H${W - R}" stroke="var(--grid)"/><text x="${L - 8}" y="${Y(v) + 5}" text-anchor="end">${v}</text>`).join("");
+  bins.forEach((n, i) => {
+    const x = L + slot * i + (slot - bar) / 2, y = Y(n), r = Math.min(4, H - B - y);
+    if (n) g += `<path d="M${x} ${H - B}V${y + r}q0 ${-r} ${r} ${-r}H${x + bar - r}q${r} 0 ${r} ${r}V${H - B}Z" fill="var(--s1)"/>`;
+    if ((i - side) % Math.ceil(bins.length / (W < 420 ? 6 : 11)) === 0) g += `<text x="${L + slot * (i + 0.5)}" y="${H - B + 19}" text-anchor="middle">${num((i - side) * step)}</text>`;
+    g += `<rect data-bin="${i}" x="${L + slot * i}" y="${T}" width="${slot}" height="${H - B - T}" fill="transparent"/>`;
+  });
+  g += `<path d="M${L} ${H - B}H${W - R}" stroke="var(--axis)"/><text x="${(L + W - R) / 2}" y="${H - 5}" text-anchor="middle">Offset (${unit})</text>`;
+  host.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${title}">${g}</svg><details><summary>Show numbers</summary><div class="scroll"><table><tr><th>Offset</th><th>Amplifiers</th></tr>${bins.map((n, i) => `<tr><td>${span(i)}</td><td>${n}</td></tr>`).join("")}</table></div></details>`;
+  host.querySelectorAll("[data-bin]").forEach(el => {
+    el.addEventListener("pointermove", e => showTip(`${span(+el.dataset.bin)}<br><b>${bins[el.dataset.bin]} of ${values.length}</b>`, e.clientX, e.clientY));
+    el.addEventListener("pointerleave", hideTip);
+  });
+}
+
 /* ---------- page ---------- */
 function headline() {
   const r = run(), specs = r.problem.specs;
@@ -452,6 +475,7 @@ function charts(d) {
     const series = [{ name: "Sized", color: "var(--s1)", pts: pts(n) }].concat(h && h.noise ? [{ name: "Hand calculation", color: "var(--s2)", pts: pts(h) }] : []);
     chart($("noise"), { title: "Input-referred noise density against frequency", x: AX.freq, y: { log: true, fmt: v => num(v), tip: v => num(v) + " nV/√Hz" }, series });
   }
+  if ($("offset")) histogram($("offset"), r.mismatch.offsets_v.map(v => v * 1e3), "mV", "Input offset of amplifiers with random mismatch");
   if ($("rejection")) {
     const q = n.rejection, pts = key => q.freq.map((f, i) => [f, q[key][i]]);
     chart($("rejection"), { title: "Common-mode and supply rejection against frequency", x: AX.freq, y: { fmt: v => num(v), tip: v => v.toFixed(1) + " dB" }, series: [{ name: "Common-mode", color: "var(--s1)", pts: pts("cmrr_db") }, { name: "Supply", color: "var(--s2)", pts: pts("psrr_db") }] });
@@ -511,7 +535,8 @@ function render() {
       <section class="block"><h2>Phase</h2><div class="plot" id="phase"></div></section>
       ${r.step && fin ? `<section class="block"><h2>Step response (V)</h2><p class="lead">Wired as a follower. Rises at ${show("slew_v_s", r.step.slew_rise_v_s)}, falls at ${show("slew_v_s", r.step.slew_fall_v_s)}, overshoots ${(r.step.overshoot * 100).toFixed(1)}%, settles to 1% in ${eng(r.step.settle_s, "s")}.</p><div class="plot" id="step-plot"></div></section>` : ""}
       ${n && n.noise ? `<section class="block"><h2>Input noise (nV/√Hz)</h2><p class="lead">Adds up to ${show("noise_v", n.noise_v)} from 1 Hz to 10 GHz, wired as a follower.</p><div class="plot" id="noise"></div></section>` : ""}
-      ${n && n.rejection ? `<section class="block"><h2>Rejection (dB)</h2><p class="lead">How well it ignores signals common to both inputs, and ripple on the supply. Devices are perfectly matched here, so real silicon rejects less.</p><div class="plot" id="rejection"></div></section>` : ""}
+      ${n && n.rejection ? `<section class="block"><h2>Rejection (dB)</h2><p class="lead">How well it ignores signals common to both inputs, and ripple on the supply. Drawn for perfectly matched devices; see Mismatch for a realistic figure.</p><div class="plot" id="rejection"></div></section>` : ""}
+      ${fin && r.mismatch ? `<section class="block"><h2>Mismatch</h2><p class="lead">${r.mismatch.samples} copies with random device differences, at the typical corner. ${r.mismatch.passed === r.mismatch.samples ? "All meet" : r.mismatch.passed + " meet"} every target. Offset spreads by ${eng(r.mismatch.offset_sigma_v, "V")} (one sigma), and 95% reject common-mode signals by at least ${r.mismatch.cmrr_p5_db.toFixed(0)} dB.</p><div class="plot" id="offset"></div></section>` : ""}
       ${r.history.length > 1 ? `<section class="block"><h2>Search progress (${aim.label.toLowerCase()}, ${aim.unit})</h2><p class="lead">Each dot is a new best design. ${r.robust ? "The number rises when the search starts checking every corner." : ""}</p><div class="plot" id="progress"></div></section>` : ""}
       ${(r.sweep && r.sweep.length > 1) || canSweep ? `<section class="block"><h2>What bandwidth costs (µW)</h2><p class="lead">Lowest power found at each bandwidth target, with the other targets held. Typical corner shown.</p>${r.sweep && r.sweep.length > 1 ? `<div class="plot" id="sweep"></div>` : r.sweeping ? `<p class="lead">Tracing. Points appear as they are solved.</p>` : `<button class="quiet" type="button" id="doSweep">Trace power against bandwidth</button>`}${r.sweeping ? `<div class="row"><button class="quiet" type="button" id="stopSweep">Stop tracing</button></div>` : ""}</section>` : ""}
       ${deviceTable(d)}

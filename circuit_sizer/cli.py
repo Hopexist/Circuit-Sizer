@@ -58,6 +58,10 @@ def print_result(r: dict) -> None:
     for name in ("Ibias", "Cc", "Rz"):
         if name in r["sizes"]:
             print(f"  {name:<6} {eng(r['sizes'][name], {'I': 'A', 'C': 'F', 'R': 'Ω'}[name[0]])}")
+    mc = r.get("mismatch")
+    if mc:
+        print(f"\nWith random mismatch, {mc['passed']} of {mc['samples']} samples meet every target. "
+              f"Offset sigma {eng(mc['offset_sigma_v'], 'V')}.")
     where = "at every corner" if r["robust"] else "at the typical corner (others not checked against)"
     verdict = f"All targets met {where}." if r["feasible"] else f"NOT all targets met {where}."
     print(f"\n{verdict} {r['simulations']} simulations in {r['seconds']} s.")

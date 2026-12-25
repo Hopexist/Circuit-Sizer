@@ -237,12 +237,18 @@ def input_range(vin: np.ndarray, vout: np.ndarray, tail: np.ndarray) -> tuple[fl
 def simulate_many(topology: Topology, jobs: list[tuple[dict, Corner]], cl: float,
                   vdd: float, extras: tuple[str, ...] = ()) -> list[dict | None]:
     """All metrics for each (sizes, corner)."""
-    windows = [step_window(topology, sizes, cl) for sizes, _ in jobs]
-    circuits = [topology.build(sizes) for sizes, _ in jobs]
-    decks = [netlist(c, corner, vdd, cl, w, extras) for c, (_, corner), w in zip(circuits, jobs, windows)]
+    return simulate_circuits(
+        [(topology.build(sizes), corner, step_window(topology, sizes, cl)) for sizes, corner in jobs],
+        cl, vdd, extras)
+
+
+def simulate_circuits(jobs: list[tuple[Circuit, Corner, float]], cl: float, vdd: float,
+                      extras: tuple[str, ...] = ()) -> list[dict | None]:
+    """All metrics for each (circuit, corner, step window)."""
+    decks = [netlist(circuit, corner, vdd, cl, window, extras) for circuit, corner, window in jobs]
     return [
-        result and _metrics(circuit, vdd * corner.vdd_scale, w, *result)
-        for (_, corner), circuit, w, result in zip(jobs, circuits, windows, run_ngspice(decks))
+        result and _metrics(circuit, vdd * corner.vdd_scale, window, *result)
+        for (circuit, corner, window), result in zip(jobs, run_ngspice(decks))
     ]
 
 
@@ -283,6 +289,7 @@ def _metrics(circuit: Circuit, supply: float, window: float, text: str,
     if edges is None:
         return None
     metrics.update(
+        offset_v=values["v(out)"] - supply / 2,
         power_w=supply_current * supply,
         area_m2=circuit.area,
         slew_v_s=min(edges["slew_rise_v_s"], edges["slew_fall_v_s"]),

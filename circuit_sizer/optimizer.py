@@ -11,12 +11,13 @@ from dataclasses import dataclass, replace
 import numpy as np
 from scipy.optimize import differential_evolution, minimize
 
+from .mismatch import monte_carlo
 from .simulator import CORNERS, NOMINAL, netlist, simulate_many, step_window
 from .spec import EXTRAS, FAILED, METRICS, NEEDS, Problem, Spec
 from .topologies import TOPOLOGIES
 
 CORE = ("gain_db", "bw_hz", "gbw_hz", "pm_deg", "slew_v_s", "power_w", "area_m2", "sat_margin_v")
-SCALARS = CORE + tuple(NEEDS) + ("range_lo_v", "range_hi_v")
+SCALARS = CORE + tuple(NEEDS) + ("range_lo_v", "range_hi_v", "offset_v")
 
 
 class Cancelled(Exception):
@@ -213,6 +214,8 @@ class Sizer:
             hand = self.decode(self.encode(top.clip(top.hand(p))))
             sizes = self.search()
             *corners, before = self._simulate([(sizes, c) for c in CORNERS] + [(hand, NOMINAL)], EXTRAS)
+            spread = corners[0] and monte_carlo(p, top.build(sizes), step_window(top, sizes, p.cl),
+                                                self.seed, self.workers, self.pool)
         finally:
             self.pool.shutdown(wait=False, cancel_futures=True)
         nominal = corners[0]
@@ -232,6 +235,7 @@ class Sizer:
                  "feasible": p.feasible(m)}
                 for c, m in zip(CORNERS, corners)
             ],
+            "mismatch": spread,
             "step": nominal and _thin_step(nominal["step"]),
             "history": self.history,
             "netlist": netlist(top.build(sizes), NOMINAL, p.vdd, p.cl, step_window(top, sizes, p.cl), EXTRAS),

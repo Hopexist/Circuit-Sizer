@@ -43,6 +43,7 @@ To see finished runs without installing anything, download `docs/index.html` and
 3. **Corners.** A second search optimizes the worst case over five process, voltage and
    temperature corners. A design tuned only at the typical corner usually fails at another one.
 4. **Polish.** Nelder-Mead takes out the last few percent.
+5. **Mismatch.** 200 copies with random device differences show the offset spread and yield.
 
 Missing any target costs more than any power saving, so a near miss never beats a pass. When the
 targets are impossible, it says which ones it missed.
@@ -56,8 +57,9 @@ Two amplifiers are included: `miller` (two-stage, Miller-compensated) and `ota` 
 
 - The transistor models are generic 180 nm-class BSIM3 cards written for this project. They behave
   plausibly but are **not a foundry PDK**. Do not tape out from these numbers.
-- Common-mode and supply rejection assume perfectly matched devices, so real silicon does worse.
-- No mismatch or layout parasitics yet. See the backlog in [docs/PLAN.md](docs/PLAN.md).
+- Mismatch uses typical 180 nm coefficients, at the typical corner only. Offset is reported but cannot
+  be a target yet.
+- No layout parasitics yet. See the backlog in [docs/PLAN.md](docs/PLAN.md).
 - The search is heuristic: a good design, not a proven optimum. Over four seeds on
   the example, power landed between 57 and 61 µW at normal effort and 58 and 70 µW at quick effort.
 
