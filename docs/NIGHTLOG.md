@@ -40,3 +40,10 @@
 - **Measured:** 70 dB, 50 MHz, 1 pF is met at every corner on 169 µW; the hand calculation draws
   322 µW and misses gain and bandwidth. The five-transistor OTA cannot reach that gain at all.
 - **Added:** a test that the page can draw every device and show every metric the engine has.
+
+## Item 6: operating view and sensitivity
+
+- **Changed:** the device table shows inversion level and headroom. A new table shows what a 10%
+  increase in each size does to seven metrics, coloured by whether it helps.
+- **Measured:** power follows Ibias one for one; bandwidth and slew follow 1/Cc, softened by parasitics.
+- **Learned from it:** in the example op-amp, slew is limited by the output stage current, not the tail.

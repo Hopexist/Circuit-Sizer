@@ -13,6 +13,7 @@ from scipy.optimize import differential_evolution
 
 from .cma import cma_es
 from .mismatch import monte_carlo
+from .sensitivity import sensitivity
 from .simulator import CORNERS, NOMINAL, netlist, simulate_many, step_window
 from .spec import EXTRAS, METRICS, NEEDS, Problem, Spec
 from .topologies import TOPOLOGIES
@@ -205,6 +206,8 @@ class Sizer:
             *corners, before = self._simulate([(sizes, c) for c in CORNERS] + [(hand, NOMINAL)], EXTRAS)
             spread = corners[0] and monte_carlo(p, top.build(sizes), step_window(top, sizes, p.cl),
                                                 self.seed, self.workers, self.pool)
+            effects = sensitivity(top, sizes, lambda points: self._simulate(
+                [(s, NOMINAL) for s in points], ("noise",)))
         finally:
             self.pool.shutdown(wait=False, cancel_futures=True)
         nominal = corners[0]
@@ -225,6 +228,7 @@ class Sizer:
                 for c, m in zip(CORNERS, corners)
             ],
             "mismatch": spread,
+            "sensitivity": effects,
             "step": nominal and _thin_step(nominal["step"]),
             "history": self.history,
             "netlist": netlist(top.build(sizes), NOMINAL, p.vdd, p.cl, step_window(top, sizes, p.cl), EXTRAS),

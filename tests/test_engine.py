@@ -10,6 +10,7 @@ import pytest
 from circuit_sizer.cli import eng, main
 from circuit_sizer.mismatch import A_MU, A_VT, monte_carlo
 from circuit_sizer.optimizer import Sizer, sweep
+from circuit_sizer.sensitivity import sensitivity
 from circuit_sizer.simulator import (
     CORNERS,
     NOMINAL,
@@ -214,6 +215,23 @@ def test_monte_carlo_offset_follows_pelgrom(key):
     # 200 samples pin a standard deviation to about 5%, so allow three of those
     assert mc["offset_sigma_v"] == pytest.approx(sigma, rel=0.15)
     assert mc["cmrr_p5_db"] < simulate(top, x, p.cl, 1.8, NOMINAL, ("rejection",))["cmrr_db"]
+
+
+# ---- sensitivity
+
+
+def test_sensitivity_matches_known_scaling():
+    top, x = TOPOLOGIES["miller"], hand_sizes("miller")
+    rows = sensitivity(top, x, lambda pts: simulate_many(top, [(s, NOMINAL) for s in pts], top.cl, 1.8, ("noise",)))
+    effect = {r["name"]: r["effect"] for r in rows}
+    assert set(effect) == {v.name for v in top.variables}
+    # all branch currents mirror Ibias, so power follows it one for one
+    assert effect["Ibias"]["power_w"] == pytest.approx(0.10, abs=0.01)
+    # both bandwidth and slew go as 1/Cc, softened by parasitics
+    assert -0.095 < effect["Cc"]["gbw_hz"] < -0.05 and -0.095 < effect["Cc"]["slew_v_s"] < -0.05
+    # a resistor in series with a capacitor carries no DC current
+    assert effect["Rz"]["power_w"] == pytest.approx(0, abs=1e-6)
+    assert effect["Rz"]["gain_db"] == pytest.approx(0, abs=1e-3)
 
 
 # ---- optimizer

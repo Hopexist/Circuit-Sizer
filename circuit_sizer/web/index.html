@@ -14,7 +14,7 @@
   --action: #12403f; --on-action: #ffffff; --focus: #257de0;
   --poly: #cf3341; --ndiff: #2f8f5b; --pdiff: #b98018;
   --s1: #257de0; --s2: #f47230;
-  --good: #006c10; --bad: #b3261e; --pick: #dcebe7;
+  --good: #006c10; --bad: #b3261e; --better: #257de0; --worse: #ec4647; --pick: #dcebe7;
 }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
   color-scheme: dark;
@@ -23,7 +23,7 @@
   --action: #bfe3da; --on-action: #10302e; --focus: #6aabf1;
   --poly: #f0616c; --ndiff: #54b881; --pdiff: #dba53f;
   --s1: #338ced; --s2: #e76624;
-  --good: #53c556; --bad: #ff8a80; --pick: #24403c;
+  --good: #53c556; --bad: #ff8a80; --better: #338ced; --worse: #eb6263; --pick: #24403c;
 } }
 :root[data-theme="dark"] {
   color-scheme: dark;
@@ -32,7 +32,7 @@
   --action: #bfe3da; --on-action: #10302e; --focus: #6aabf1;
   --poly: #f0616c; --ndiff: #54b881; --pdiff: #dba53f;
   --s1: #338ced; --s2: #e76624;
-  --good: #53c556; --bad: #ff8a80; --pick: #24403c;
+  --good: #53c556; --bad: #ff8a80; --better: #338ced; --worse: #eb6263; --pick: #24403c;
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
@@ -103,6 +103,8 @@ th:first-child, td:first-child { text-align: left; padding-left: 0; color: var(-
 th:last-child, td:last-child { padding-right: 0; }
 td.main { font-weight: 600; }
 tr:last-child > * { border-bottom: 0; }
+.heat td { border-bottom-color: var(--page); }
+.sym { color: var(--ink-2); }
 .miss { color: var(--bad); }
 .ok { color: var(--good); }
 .scroll { overflow-x: auto; }
@@ -470,10 +472,26 @@ function cornerTable(r) {
     ${r.corners.map(c => `<tr><td>${esc(c.name)}</td>${["gain_db", "gbw_hz", "pm_deg", "slew_v_s", ...extra, "power_w"].map(k => { const v = c.metrics && c.metrics[k], t = r.problem.specs[k]; return `<td class="${v != null && t != null && !meets(k, v, t) ? "miss" : ""}">${show(k, v)}</td>`; }).join("")}<td>${ok(c)}</td></tr>`).join("")}
   </table></div></section>`;
 }
+const inversion = x => x > 20 ? "weak" : x > 10 ? "moderate" : "strong";
+const KNOBS = { K7: "Output to tail current", K6: "Cascode to input current", Dn: "N cascode bias ratio", Dp: "P cascode bias ratio", Ibias: "Bias current", Cc: "Compensation capacitor", Rz: "Zero resistor",
+  W1: "Input pair width", L1: "Input pair length", W5: "Tail width", L5: "Tail length", W3: "Load width", L3: "Load length", W6: "P cascode width", W8: "N cascode width", Lc: "Cascode length", W10: "Mirror width", L10: "Mirror length" };
+function sensitivityTable(r) {
+  const cols = [["gain_db", "Gain", 3], ["gbw_hz", "Bandwidth", 0.1], ["pm_deg", "Margin", 5], ["slew_v_s", "Slew", 0.1], ["noise_v", "Noise", 0.1], ["power_w", "Power", 0.1], ["area_m2", "Area", 0.1]];
+  const sign = (v, d) => { const t = Math.abs(v).toFixed(d); return +t === 0 ? "0" : (v > 0 ? "+" : "−") + t; };
+  const cell = (e, [k, , full]) => {
+    const v = e[k], good = (M[k].dir === "min" ? v : -v) > 0, depth = Math.min(1, Math.abs(v) / full);
+    const text = k === "gain_db" ? sign(v, 1) + " dB" : k === "pm_deg" ? sign(v, 1) + "°" : sign(v * 100, 1) + "%";
+    return `<td style="background:color-mix(in srgb, var(--${good ? "better" : "worse"}) ${depth < 0.04 ? 0 : Math.round(8 + depth * 40)}%, transparent)">${text.replace(/^0.*/, "0")}</td>`;
+  };
+  return `<section class="block"><h2>What each size controls</h2><p class="lead">The effect of making one size 10% larger and leaving the rest alone, at the typical corner. Blue helps, red hurts.</p><div class="scroll"><table class="heat">
+    <tr><th></th><th>Now</th>${cols.map(c => `<th>${c[1]}</th>`).join("")}</tr>
+    ${r.sensitivity.map(q => `<tr><td>${esc(KNOBS[q.name] || q.name)} <span class="sym">${esc(q.name)}</span></td><td>${q.unit === "m" ? um(q.value) + " µm" : q.unit ? eng(q.value, q.unit.replace("ohm", "Ω")) : num(q.value)}</td>${q.effect ? cols.map(c => cell(q.effect, c)).join("") : `<td colspan="${cols.length}">Too close to a limit to measure</td>`}</tr>`).join("")}
+  </table></div></section>`;
+}
 function deviceTable(d) {
-  return `<section class="block"><h2>Devices</h2><p class="lead">Sizes sit on a 10 nm grid.</p><div class="scroll"><table>
-    <tr><th></th><th>W</th><th>L</th><th>Current</th><th>gm/Id</th></tr>
-    ${d.devices.map(q => { const op = d.nominal && d.nominal.op[q.name]; return `<tr data-row="${esc(q.name)}"><td>${esc(q.name)} ${esc(q.role.toLowerCase())}</td><td>${um(q.w)} µm</td><td>${um(q.l)} µm</td><td>${op ? eng(op.id, "A") : "–"}</td><td>${op ? num(op.gm / op.id) + " /V" : "–"}</td></tr>`; }).join("")}
+  return `<section class="block"><h2>Devices</h2><p class="lead">Weak inversion gives the most gain per microamp; strong inversion is faster and smaller. Headroom is voltage left before the device drops out of saturation.</p><div class="scroll"><table>
+    <tr><th></th><th>W</th><th>L</th><th>Current</th><th>gm/Id</th><th>Inversion</th><th>Headroom</th></tr>
+    ${d.devices.map(q => { const op = d.nominal && d.nominal.op[q.name]; return `<tr data-row="${esc(q.name)}"><td>${esc(q.name)} ${esc(q.role.toLowerCase())}</td><td>${um(q.w)} µm</td><td>${um(q.l)} µm</td><td>${op ? eng(op.id, "A") : "–"}</td><td>${op ? (op.gm / op.id).toFixed(1) + " /V" : "–"}</td><td>${op ? inversion(op.gm / op.id) : "–"}</td><td>${op ? Math.round((op.vds - op.vdsat) * 1000) + " mV" : "–"}</td></tr>`; }).join("")}
   </table></div>${isFinal() ? `<div class="row"><button class="quiet" type="button" id="getNet">Download netlist</button><button class="quiet" type="button" id="getRun">Download run</button></div>` : ""}</section>`;
 }
 const AX = {
@@ -560,8 +578,9 @@ function render() {
       ${fin && r.mismatch ? `<section class="block"><h2>Mismatch</h2><p class="lead">${r.mismatch.samples} copies with random device differences, at the typical corner. ${r.mismatch.passed === r.mismatch.samples ? "All meet" : r.mismatch.passed + " meet"} every target. Offset spreads by ${eng(r.mismatch.offset_sigma_v, "V")} (one sigma), and 95% reject common-mode signals by at least ${r.mismatch.cmrr_p5_db.toFixed(0)} dB.</p><div class="plot" id="offset"></div></section>` : ""}
       ${r.history.length > 1 ? `<section class="block"><h2>Search progress (${aim.label.toLowerCase()}, ${aim.unit})</h2><p class="lead">Each dot is a new best design. ${r.robust ? "The number rises when the search starts checking every corner." : ""}</p><div class="plot" id="progress"></div></section>` : ""}
       ${(r.sweep && r.sweep.length > 1) || canSweep ? `<section class="block"><h2>What bandwidth costs (µW)</h2><p class="lead">Lowest power found at each bandwidth target, with the other targets held. Typical corner shown.</p>${r.sweep && r.sweep.length > 1 ? `<div class="plot" id="sweep"></div>` : r.sweeping ? `<p class="lead">Tracing. Points appear as they are solved.</p>` : `<button class="quiet" type="button" id="doSweep">Trace power against bandwidth</button>`}${r.sweeping ? `<div class="row"><button class="quiet" type="button" id="stopSweep">Stop tracing</button></div>` : ""}</section>` : ""}
-      ${deviceTable(d)}
     </div>
+    ${deviceTable(d)}
+    ${fin && r.sensitivity ? sensitivityTable(r) : ""}
     ${fin ? cornerTable(r) : ""}`;
   charts(d);
   open.forEach(id => { const x = $(id); if (x) x.querySelector("details").open = true; });

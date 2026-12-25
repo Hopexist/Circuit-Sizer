@@ -41,5 +41,6 @@ Ordered by value. `docs/OVERNIGHT.md` works through this list.
 4. ~~CMRR, PSRR and input common-mode range~~ Done. CMRR checked by driving each input separately. Input
    range needs the tail current held as well as tracking
 5. Optimizer comparison: DE, CMA-ES style, Bayesian; evaluations to feasibility
-6. Per-device gm/Id view and design-space sensitivity
+6. ~~Per-device gm/Id view and design-space sensitivity~~ Done. A 10% change in each size, by central
+   difference; checked where the scaling is known (power follows Ibias, bandwidth follows 1/Cc)
 7. Optional SKY130 model support, downloaded by the user
