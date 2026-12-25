@@ -47,13 +47,17 @@ To see finished runs without installing anything, download `docs/index.html` and
 Missing any target costs more than any power saving, so a near miss never beats a pass. When the
 targets are impossible, it says which ones it missed.
 
+You can also set targets for input noise, common-mode rejection, supply rejection and input range. The
+search runs those extra analyses only when a target needs them; the final design always gets them all.
+
 Two amplifiers are included: `miller` (two-stage, Miller-compensated) and `ota` (five-transistor).
 
 ## Limits
 
 - The transistor models are generic 180 nm-class BSIM3 cards written for this project. They behave
   plausibly but are **not a foundry PDK**. Do not tape out from these numbers.
-- No noise, mismatch or layout parasitics yet. See the backlog in [docs/PLAN.md](docs/PLAN.md).
+- Common-mode and supply rejection assume perfectly matched devices, so real silicon does worse.
+- No mismatch or layout parasitics yet. See the backlog in [docs/PLAN.md](docs/PLAN.md).
 - The search is heuristic: a good design, not a proven optimum. Over four seeds on
   the example, power landed between 57 and 61 µW at normal effort and 58 and 70 µW at quick effort.
 

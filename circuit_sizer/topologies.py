@@ -63,6 +63,11 @@ class Circuit:
         return "\n".join(lines)
 
     @property
+    def tail(self) -> str:
+        """The device that biases the input pair."""
+        return next(d.name for d in self.devices if "tail" in (d.d, d.s) and d.role == "Tail source").lower()
+
+    @property
     def area(self) -> float:
         gates = sum(d.w * d.l for d in self.devices)
         caps = sum(v for n, _, _, v in self.passives if n[0] == "C")

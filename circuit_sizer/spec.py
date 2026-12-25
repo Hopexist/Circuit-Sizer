@@ -5,15 +5,25 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, field
 
+# Analyses beyond the bias point, open-loop response and step. They cost time, so the
+# search runs only the ones a target needs; the final design always gets all of them.
+EXTRAS = ("rejection", "noise", "range")
+
 # key -> (label, direction, unit)
 METRICS = {
     "gain_db": ("DC gain", "min", "dB"),
     "gbw_hz": ("Unity-gain bandwidth", "min", "Hz"),
     "pm_deg": ("Phase margin", "min", "deg"),
     "slew_v_s": ("Slew rate", "min", "V/s"),
+    "cmrr_db": ("Common-mode rejection", "min", "dB"),
+    "psrr_db": ("Supply rejection", "min", "dB"),
+    "range_v": ("Input range", "min", "V"),
+    "noise_v": ("Input noise", "max", "V"),
     "power_w": ("Power", "max", "W"),
     "area_m2": ("Active area", "max", "m2"),
 }
+# metric -> the extra analysis it comes from
+NEEDS = {"cmrr_db": "rejection", "psrr_db": "rejection", "range_v": "range", "noise_v": "noise"}
 OBJECTIVES = {
     "power_w": ("Lowest power", +1),
     "area_m2": ("Smallest area", +1),
@@ -71,6 +81,11 @@ class Problem:
         names = [s.metric for s in self.specs]
         if len(set(names)) != len(names):
             raise ValueError("each metric can have only one target")
+
+    @property
+    def extras(self) -> tuple[str, ...]:
+        needed = {NEEDS.get(s.metric) for s in self.specs}
+        return tuple(e for e in EXTRAS if e in needed)
 
     def target(self, metric: str, default: float) -> float:
         return next((s.target for s in self.specs if s.metric == metric), default)

@@ -12,10 +12,11 @@ import numpy as np
 from scipy.optimize import differential_evolution, minimize
 
 from .simulator import CORNERS, NOMINAL, netlist, simulate_many, step_window
-from .spec import FAILED, METRICS, Problem, Spec
+from .spec import EXTRAS, FAILED, METRICS, NEEDS, Problem, Spec
 from .topologies import TOPOLOGIES
 
-SCALARS = ("gain_db", "bw_hz", "gbw_hz", "pm_deg", "slew_v_s", "power_w", "area_m2", "sat_margin_v")
+CORE = ("gain_db", "bw_hz", "gbw_hz", "pm_deg", "slew_v_s", "power_w", "area_m2", "sat_margin_v")
+SCALARS = CORE + tuple(NEEDS) + ("range_lo_v", "range_hi_v")
 
 
 class Cancelled(Exception):
@@ -43,15 +44,21 @@ def worst_case(results: list[dict | None]) -> dict | None:
         return None
     merged = {"sat_margin_v": min(r["sat_margin_v"] for r in results)}
     for key, (_, direction, _) in METRICS.items():
+        if key not in results[0]:
+            continue  # its analysis was not needed
         merged[key] = (min if direction == "min" else max)(r[key] for r in results)
     return merged
+
+
+def scalars(metrics: dict) -> dict:
+    return {k: metrics[k] for k in SCALARS if k in metrics}
 
 
 def summarize(metrics: dict | None) -> dict | None:
     """JSON-ready copy: scalars, bias point, and a thinned response curve."""
     if metrics is None:
         return None
-    out = {k: metrics[k] for k in SCALARS}
+    out = scalars(metrics)
     out["op"] = metrics["op"]
     step = slice(None, None, 4)
     out["bode"] = {
@@ -59,6 +66,17 @@ def summarize(metrics: dict | None) -> dict | None:
         "mag_db": [round(float(v), 2) for v in metrics["mag_db"][step]],
         "phase_deg": [round(float(v), 2) for v in metrics["phase_deg"][step]],
     }
+    if "cmrr_db" in metrics:
+        out["rejection"] = {
+            "freq": [float(f"{v:.4g}") for v in metrics["rejection_freq"][::2]],
+            "cmrr_db": [round(float(v), 1) for v in metrics["cmrr_curve"][::2]],
+            "psrr_db": [round(float(v), 1) for v in metrics["psrr_curve"][::2]],
+        }
+    if "noise_v" in metrics:
+        out["noise"] = {
+            "freq": [float(f"{v:.4g}") for v in metrics["noise_freq"][::2]],
+            "density": [float(f"{v:.4g}") for v in metrics["noise_density"][::2]],
+        }
     return out
 
 
@@ -97,12 +115,13 @@ class Sizer:
 
     # evaluation -----------------------------------------------------------
 
-    def _simulate(self, jobs: list[tuple[dict, object]]) -> list[dict | None]:
+    def _simulate(self, jobs: list[tuple[dict, object]], extras=None) -> list[dict | None]:
         """Metrics for each (sizes, corner), in order, spread over the worker pool."""
         chunk = max(1, min(40, -(-len(jobs) // self.workers)))
         parts = [jobs[i:i + chunk] for i in range(0, len(jobs), chunk)]
         p = self.problem
-        done = self.pool.map(lambda part: simulate_many(self.topology, part, p.cl, p.vdd), parts)
+        extras = p.extras if extras is None else extras
+        done = self.pool.map(lambda part: simulate_many(self.topology, part, p.cl, p.vdd, extras), parts)
         return [m for part in done for m in part]
 
     def _evaluate(self, points: list[np.ndarray], corners, stage: str) -> np.ndarray:
@@ -193,7 +212,7 @@ class Sizer:
         try:
             hand = self.decode(self.encode(top.clip(top.hand(p))))
             sizes = self.search()
-            *corners, before = self._simulate([(sizes, c) for c in CORNERS] + [(hand, NOMINAL)])
+            *corners, before = self._simulate([(sizes, c) for c in CORNERS] + [(hand, NOMINAL)], EXTRAS)
         finally:
             self.pool.shutdown(wait=False, cancel_futures=True)
         nominal = corners[0]
@@ -209,13 +228,13 @@ class Sizer:
             "hand": {"sizes": hand, "devices": device_list(top.build(hand)),
                      "nominal": summarize(before), "feasible": p.feasible(before)},
             "corners": [
-                {"name": c.name, "metrics": m and {k: m[k] for k in SCALARS},
+                {"name": c.name, "metrics": m and scalars(m),
                  "feasible": p.feasible(m)}
                 for c, m in zip(CORNERS, corners)
             ],
             "step": nominal and _thin_step(nominal["step"]),
             "history": self.history,
-            "netlist": netlist(top.build(sizes), NOMINAL, p.vdd, p.cl, step_window(top, sizes, p.cl)),
+            "netlist": netlist(top.build(sizes), NOMINAL, p.vdd, p.cl, step_window(top, sizes, p.cl), EXTRAS),
         }
 
 

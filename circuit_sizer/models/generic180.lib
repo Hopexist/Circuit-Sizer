@@ -9,7 +9,7 @@
 + eta0=0.02 etab=-0.01 dsub=0.5 pclm=1.0 pdiblc1=0.2 pdiblc2=0.003 drout=0.6
 + pscbe1=8e8 pscbe2=1e-8 cgso=0.35n cgdo=0.35n cgbo=1p capmod=3 mobmod=1
 + cj=1e-3 mj=0.4 pb=0.8 cjsw=0.2n mjsw=0.3 pbsw=0.8 js=1e-6
-+ kt1=-0.25 kt2=0.022 ute=-1.5 noimod=1 af=1 kf=1e-27
++ kt1=-0.25 kt2=0.022 ute=-1.5 noimod=1 af=1 kf=2e-28
 .model pch pmos level=8 version=3.3.0 tnom=27 tox=4.1n xj=0.1u nch=4e17
 + vth0={-0.43-dvtp} k1=0.55 k2=0.01 k3=0 dvt0=1.0 dvt1=0.45 dvt2=-0.03
 + u0={95*kup} ua=1e-9 ub=1e-18 uc=0 vsat=1.2e5 a0=1.2 ags=0.3 keta=0.01
@@ -17,4 +17,4 @@
 + eta0=0.03 etab=-0.01 dsub=0.5 pclm=1.4 pdiblc1=0.2 pdiblc2=0.004 drout=0.6
 + pscbe1=8e8 pscbe2=1e-8 cgso=0.35n cgdo=0.35n cgbo=1p capmod=3 mobmod=1
 + cj=1.1e-3 mj=0.42 pb=0.85 cjsw=0.2n mjsw=0.32 pbsw=0.85 js=1e-6
-+ kt1=-0.25 kt2=0.022 ute=-1.2 noimod=1 af=1 kf=3e-28
++ kt1=-0.25 kt2=0.022 ute=-1.2 noimod=1 af=1 kf=5e-29

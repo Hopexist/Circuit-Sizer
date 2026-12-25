@@ -65,6 +65,9 @@ select { width: 100%; background: var(--surface); border: 1px solid var(--axis);
 .check { display: flex; gap: 9px; align-items: baseline; margin: 12px 0; }
 fieldset:disabled .box, fieldset:disabled select { background: none; border-color: var(--line); }
 .gap { margin-top: 20px; }
+.side details { font-size: inherit; padding: 4px 0; }
+.side details .field:first-child { margin-top: 10px; }
+.side details .field { color: var(--ink); }
 .go { width: 100%; border: 0; border-radius: 6px; padding: 11px; font-weight: 600; font-size: 18px; cursor: pointer; background: var(--action); color: var(--on-action); }
 .go.stop { background: none; color: var(--bad); box-shadow: inset 0 0 0 2px var(--bad); }
 .note { color: var(--ink-2); font-size: 15px; margin-top: 10px; }
@@ -148,6 +151,7 @@ footer { color: var(--ink-2); font-size: 15px; margin-top: 40px; max-width: 80ch
     <fieldset id="fields">
       <label class="field wide"><span>Amplifier</span><select name="topology" id="topology"></select></label>
       <div class="gap" id="specs"></div>
+      <details id="more"><summary>More targets</summary><div id="moreSpecs"></div></details>
       <div class="gap">
         <label class="field"><span>Load</span><span class="box"><input name="cl" inputmode="decimal"><span>pF</span></span></label>
         <label class="field"><span>Supply</span><span class="box"><input name="vdd" inputmode="decimal"><span>V</span></span></label>
@@ -189,8 +193,12 @@ const M = {
   gbw_hz:   { label: "Unity-gain bandwidth", dir: "min", unit: "MHz",  k: 1e-6 },
   pm_deg:   { label: "Phase margin",         dir: "min", unit: "°",    k: 1 },
   slew_v_s: { label: "Slew rate",            dir: "min", unit: "V/µs", k: 1e-6 },
-  power_w:  { label: "Power",                dir: "max", unit: "µW",   k: 1e6 },
-  area_m2:  { label: "Active area",          dir: "max", unit: "µm²",  k: 1e12 },
+  cmrr_db:  { label: "Common-mode rejection", dir: "min", unit: "dB",  k: 1, more: true },
+  psrr_db:  { label: "Supply rejection",     dir: "min", unit: "dB",   k: 1, more: true },
+  range_v:  { label: "Input range",          dir: "min", unit: "V",    k: 1, more: true },
+  noise_v:  { label: "Input noise",          dir: "max", unit: "µV rms", k: 1e6, more: true },
+  power_w:  { label: "Power",                dir: "max", unit: "µW",   k: 1e6, more: true },
+  area_m2:  { label: "Active area",          dir: "max", unit: "µm²",  k: 1e12, more: true },
 };
 const AIMS = { power_w: "Lowest power", area_m2: "Smallest area", gbw_hz: "Highest bandwidth", gain_db: "Highest gain" };
 const num = (v, d = 3) => {
@@ -206,10 +214,12 @@ const eng = (v, unit) => {
 };
 const show = (key, v) => {
   if (v == null) return "–";
-  if (key === "gain_db") return v.toFixed(1) + " dB";
+  if (key.endsWith("_db")) return v.toFixed(1) + " dB";
   if (key === "pm_deg") return v.toFixed(1) + "°";
   if (key === "gbw_hz") return eng(v, "Hz");
   if (key === "power_w") return eng(v, "W");
+  if (key === "range_v") return v.toFixed(2) + " V";
+  if (key === "noise_v") return eng(v, "V rms");
   return num(v * M[key].k) + " " + M[key].unit;
 };
 const um = v => (v * 1e6).toFixed(2);
@@ -405,14 +415,15 @@ function specTable(d) {
   };
   return `<section class="block"><h2>Results</h2><div class="scroll"><table>
     <tr><th></th><th>Target</th><th>Hand calculation</th><th>${fin ? "Sized" : "This step"}</th><th>Worst corner</th></tr>
-    ${Object.keys(M).map(k => `<tr><td>${M[k].label}</td><td>${specs[k] != null ? (M[k].dir === "min" ? "at least " : "at most ") + show(k, specs[k]) : "–"}</td>${cell(k, h && h[k])}${cell(k, d.nominal && d.nominal[k], "main")}${cell(k, fin ? worst(r, k) : null)}</tr>`).join("")}
+    ${Object.keys(M).filter(k => specs[k] != null || (d.nominal && d.nominal[k] != null)).map(k => `<tr><td>${M[k].label}</td><td>${specs[k] != null ? (M[k].dir === "min" ? "at least " : "at most ") + show(k, specs[k]) : "–"}</td>${cell(k, h && h[k])}${cell(k, d.nominal && d.nominal[k], "main")}${cell(k, fin ? worst(r, k) : null)}</tr>`).join("")}
   </table></div></section>`;
 }
 function cornerTable(r) {
   const ok = c => c.feasible ? `<span class="ok">✓ Pass</span>` : `<span class="miss">✕ Miss</span>`;
+  const extra = Object.keys(r.problem.specs).filter(k => M[k].more && k !== "power_w" && k !== "area_m2");
   return `<section class="block"><h2>Corners</h2><p class="lead">Slow and fast silicon, −40 to 125 °C, supply ±10%, on-chip R and C shifted too.</p><div class="scroll"><table>
-    <tr><th></th><th>Gain</th><th>Bandwidth</th><th>Margin</th><th>Slew</th><th>Power</th><th></th></tr>
-    ${r.corners.map(c => `<tr><td>${esc(c.name)}</td>${["gain_db", "gbw_hz", "pm_deg", "slew_v_s", "power_w"].map(k => { const v = c.metrics && c.metrics[k], t = r.problem.specs[k]; return `<td class="${v != null && t != null && !meets(k, v, t) ? "miss" : ""}">${show(k, v)}</td>`; }).join("")}<td>${ok(c)}</td></tr>`).join("")}
+    <tr><th></th><th>Gain</th><th>Bandwidth</th><th>Margin</th><th>Slew</th>${extra.map(k => `<th>${M[k].label}</th>`).join("")}<th>Power</th><th></th></tr>
+    ${r.corners.map(c => `<tr><td>${esc(c.name)}</td>${["gain_db", "gbw_hz", "pm_deg", "slew_v_s", ...extra, "power_w"].map(k => { const v = c.metrics && c.metrics[k], t = r.problem.specs[k]; return `<td class="${v != null && t != null && !meets(k, v, t) ? "miss" : ""}">${show(k, v)}</td>`; }).join("")}<td>${ok(c)}</td></tr>`).join("")}
   </table></div></section>`;
 }
 function deviceTable(d) {
@@ -425,6 +436,8 @@ const AX = {
   freq: { log: true, label: "Frequency", fmt: v => eng(v, "Hz"), tip: v => eng(v, "Hz") },
   sims: { label: "Circuits simulated", fmt: v => num(v), tip: v => num(v, 9) + " simulated", min: 0 },
 };
+/* noise past the amplifier's own bandwidth is meaningless when referred to the input */
+const gridTop = n => n.gbw_hz;
 function charts(d) {
   const r = run(), h = r.hand && r.hand.nominal, n = d.nominal, specs = r.problem.specs;
   const pair = key => [{ name: isFinal() ? "Sized" : "This step", color: "var(--s1)", pts: n.bode.freq.map((f, i) => [f, n.bode[key][i]]) }]
@@ -433,6 +446,15 @@ function charts(d) {
     const top = Math.ceil(Math.max(...n.bode.mag_db, ...(h ? h.bode.mag_db : [])) / 20) * 20;
     chart($("gain"), { title: "Open-loop gain against frequency", x: { ...AX.freq, max: 1e9 }, y: { min: -40, max: top, fmt: v => num(v), tip: v => v.toFixed(1) + " dB", ticks: niceTicks(-40, top, 6) }, series: pair("mag_db"), refs: [{ y: 0, label: `Unity gain, crossed at ${show("gbw_hz", n.gbw_hz)}`, left: true }] });
     chart($("phase"), { title: "Open-loop phase against frequency", x: { ...AX.freq, max: 1e9 }, y: { min: -225, max: 15, ticks: [0, -45, -90, -135, -180], fmt: v => v + "°", tip: v => v.toFixed(0) + "°" }, series: pair("phase_deg"), refs: specs.pm_deg ? [{ y: specs.pm_deg - 180, label: `Limit for ${num(specs.pm_deg)}° margin`, left: true }] : [], at: [n.gbw_hz, n.pm_deg - 180] });
+  }
+  if ($("noise")) {
+    const pts = q => q.noise.freq.map((f, i) => [f, q.noise.density[i] * 1e9]).filter(p => p[0] <= gridTop(n));
+    const series = [{ name: "Sized", color: "var(--s1)", pts: pts(n) }].concat(h && h.noise ? [{ name: "Hand calculation", color: "var(--s2)", pts: pts(h) }] : []);
+    chart($("noise"), { title: "Input-referred noise density against frequency", x: AX.freq, y: { log: true, fmt: v => num(v), tip: v => num(v) + " nV/√Hz" }, series });
+  }
+  if ($("rejection")) {
+    const q = n.rejection, pts = key => q.freq.map((f, i) => [f, q[key][i]]);
+    chart($("rejection"), { title: "Common-mode and supply rejection against frequency", x: AX.freq, y: { fmt: v => num(v), tip: v => v.toFixed(1) + " dB" }, series: [{ name: "Common-mode", color: "var(--s1)", pts: pts("cmrr_db") }, { name: "Supply", color: "var(--s2)", pts: pts("psrr_db") }] });
   }
   const aim = r.problem.objective, k = M[aim].k, hist = r.history;
   if (hist.length > 1) {
@@ -482,12 +504,14 @@ function render() {
   drawSchematic(d);
   const open = [...document.querySelectorAll(".plot details[open]")].map(x => x.parentElement.id);
   const canSweep = !r.live && r.job && r.problem.specs.gbw_hz;
-  const aim = M[r.problem.objective];
+  const aim = M[r.problem.objective], n = d.nominal;
   $("results").innerHTML = specTable(d) + `
     <div class="duo">
       <section class="block"><h2>Gain (dB)</h2><div class="plot" id="gain"></div></section>
       <section class="block"><h2>Phase</h2><div class="plot" id="phase"></div></section>
       ${r.step && fin ? `<section class="block"><h2>Step response (V)</h2><p class="lead">Wired as a follower. Rises at ${show("slew_v_s", r.step.slew_rise_v_s)}, falls at ${show("slew_v_s", r.step.slew_fall_v_s)}, overshoots ${(r.step.overshoot * 100).toFixed(1)}%, settles to 1% in ${eng(r.step.settle_s, "s")}.</p><div class="plot" id="step-plot"></div></section>` : ""}
+      ${n && n.noise ? `<section class="block"><h2>Input noise (nV/√Hz)</h2><p class="lead">Adds up to ${show("noise_v", n.noise_v)} from 1 Hz to 10 GHz, wired as a follower.</p><div class="plot" id="noise"></div></section>` : ""}
+      ${n && n.rejection ? `<section class="block"><h2>Rejection (dB)</h2><p class="lead">How well it ignores signals common to both inputs, and ripple on the supply. Devices are perfectly matched here, so real silicon rejects less.</p><div class="plot" id="rejection"></div></section>` : ""}
       ${r.history.length > 1 ? `<section class="block"><h2>Search progress (${aim.label.toLowerCase()}, ${aim.unit})</h2><p class="lead">Each dot is a new best design. ${r.robust ? "The number rises when the search starts checking every corner." : ""}</p><div class="plot" id="progress"></div></section>` : ""}
       ${(r.sweep && r.sweep.length > 1) || canSweep ? `<section class="block"><h2>What bandwidth costs (µW)</h2><p class="lead">Lowest power found at each bandwidth target, with the other targets held. Typical corner shown.</p>${r.sweep && r.sweep.length > 1 ? `<div class="plot" id="sweep"></div>` : r.sweeping ? `<p class="lead">Tracing. Points appear as they are solved.</p>` : `<button class="quiet" type="button" id="doSweep">Trace power against bandwidth</button>`}${r.sweeping ? `<div class="row"><button class="quiet" type="button" id="stopSweep">Stop tracing</button></div>` : ""}</section>` : ""}
       ${deviceTable(d)}
@@ -527,12 +551,14 @@ $("scrub").oninput = e => { stopPlay(); state.i = +e.target.value; render(); };
 
 /* form */
 const F = $("form").elements;
-$("specs").innerHTML = Object.entries(M).map(([k, m]) => `<label class="field"><span>${m.dir === "max" ? "Max " + m.label.toLowerCase() : m.label.replace("Unity-gain b", "B")}</span><span class="box"><input name="${k}" inputmode="decimal" autocomplete="off"${m.dir === "max" ? ' placeholder="none"' : ""}><span>${m.unit}</span></span></label>`).join("");
+const fields = more => Object.entries(M).filter(([, m]) => !!m.more === more).map(([k, m]) => `<label class="field"><span>${m.dir === "max" ? "Max " + m.label.toLowerCase() : m.label.replace("Unity-gain b", "B")}</span><span class="box"><input name="${k}" inputmode="decimal" autocomplete="off" placeholder="none"><span>${m.unit.replace(" rms", "")}</span></span></label>`).join("");
+$("specs").innerHTML = fields(false); $("moreSpecs").innerHTML = fields(true);
 $("objective").innerHTML = Object.entries(AIMS).map(([k, v]) => `<option value="${k}">${v}</option>`).join("");
 const plain = v => String(+v.toPrecision(6));
 function fill(p, r) {
   F.topology.value = p.topology;
   for (const k in M) F[k].value = p.specs[k] != null ? plain(p.specs[k] * M[k].k) : "";
+  $("more").open = Object.keys(p.specs).some(k => M[k].more);
   F.cl.value = plain(p.cl * 1e12); F.vdd.value = p.vdd; F.objective.value = p.objective || "power_w";
   if (r) { F.robust.checked = r.robust; if (r.effort) F.effort.value = r.effort; }
 }
@@ -541,7 +567,7 @@ function readForm() {
   const body = { topology: F.topology.value, specs: {}, objective: F.objective.value, effort: F.effort.value, robust: F.robust.checked };
   const read = (name, label, k) => {
     const v = Number(F[name].value.trim().replace(",", "."));
-    if (!(v > 0) || !isFinite(v)) { F[name].focus(); throw new Error(`${label} needs a number above zero.`); }
+    if (!(v > 0) || !isFinite(v)) { if (F[name].closest("details")) F[name].closest("details").open = true; F[name].focus(); throw new Error(`${label} needs a number above zero.`); }
     return v / k;
   };
   for (const k in M) if (F[k].value.trim()) body.specs[k] = read(k, M[k].label, M[k].k);

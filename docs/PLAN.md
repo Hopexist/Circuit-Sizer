@@ -33,10 +33,12 @@ bandwidth, phase margin and power, adjust, repeat.
 Ordered by value. `docs/OVERNIGHT.md` works through this list.
 
 0. Quick effort varies by about 20% in power between seeds; tighten it without more simulations
-1. Input-referred noise (`.noise`) as a metric and a spec
+1. ~~Input-referred noise (`.noise`) as a metric and a spec~~ Done. Integrated as a follower, where output
+   noise equals input noise. Checked against the SPICE2 thermal and flicker equations
 2. Monte Carlo mismatch (Pelgrom) on offset and gain, with yield
 3. Folded-cascode OTA topology
-4. CMRR, PSRR and input common-mode range
+4. ~~CMRR, PSRR and input common-mode range~~ Done. CMRR checked by driving each input separately. Input
+   range needs the tail current held as well as tracking
 5. Optimizer comparison: DE, CMA-ES style, Bayesian; evaluations to feasibility
 6. Per-device gm/Id view and design-space sensitivity
 7. Optional SKY130 model support, downloaded by the user

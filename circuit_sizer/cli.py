@@ -14,6 +14,7 @@ from .spec import METRICS, OBJECTIVES, Problem, Spec
 from .topologies import TOPOLOGIES
 
 FLAGS = {"gain": "gain_db", "gbw": "gbw_hz", "pm": "pm_deg", "slew": "slew_v_s",
+         "cmrr": "cmrr_db", "psrr": "psrr_db", "range": "range_v", "max-noise": "noise_v",
          "max-power": "power_w", "max-area": "area_m2"}
 
 
@@ -85,6 +86,10 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--gbw", type=float, help="unity-gain bandwidth, Hz (20e6)")
     run.add_argument("--pm", type=float, help="phase margin, degrees")
     run.add_argument("--slew", type=float, help="V/s (10e6 is 10 V/µs)")
+    run.add_argument("--cmrr", type=float, help="low-frequency common-mode rejection, dB")
+    run.add_argument("--psrr", type=float, help="low-frequency supply rejection, dB")
+    run.add_argument("--range", type=float, help="input range as a follower, V")
+    run.add_argument("--max-noise", type=float, help="input noise, V rms (200e-6)")
     run.add_argument("--max-power", type=float, help="W")
     run.add_argument("--max-area", type=float, help="m²")
     run.add_argument("--cl", type=float, help="load, F (2e-12)")

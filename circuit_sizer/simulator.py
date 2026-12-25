@@ -67,6 +67,30 @@ CL out 0 {cl:g}
 
 
 STEP = 0.4  # V, follower test step
+RANGE_ERROR = 0.01  # V, how far a follower may stray before its input range ends
+# Same open-loop bench, but the 1 V AC drive moves to both inputs, then to the supply.
+REJECTION_ANALYSIS = """alter @vcm[acmag]=1
+ac dec 10 10 1g
+wrdata common.txt v(out)
+alter @vcm[acmag]=0
+alter @vin[acmag]=0
+alter @vdd[acmag]=1
+ac dec 10 10 1g
+wrdata supply.txt v(out)
+alter @vdd[acmag]=0
+alter @vin[acmag]=1
+"""
+RANGE_CURRENT = 0.1  # and how much of its mid-supply value the tail current may lose or gain
+RANGE_ANALYSIS = """save all @{tail}[id]
+dc vin 0 {supply:g} {step:g}
+wrdata range.txt v(out) @{tail}[id]
+"""
+# Run as a follower, whose gain is one, so output noise is also input noise.
+NOISE_ANALYSIS = """noise v(out) vin dec 10 1 10g
+print onoise_total
+setplot previous
+wrdata noise.txt inoise_spectrum
+"""
 
 
 def step_window(topology: Topology, sizes: dict, cl: float) -> float:
@@ -75,8 +99,8 @@ def step_window(topology: Topology, sizes: dict, cl: float) -> float:
 
 
 def netlist(circuit: Circuit, corner: Corner, vdd: float, cl: float, window: float,
-            points: int = 60) -> str:
-    """Bias point, open-loop AC, then a follower step, all on one circuit.
+            extras: tuple[str, ...] = (), points: int = 60) -> str:
+    """Bias point, open-loop AC, a follower step, then any extras, all on one circuit.
 
     For AC a huge L closes the loop at DC only and a huge C grounds inn. For the step
     both shrink to nothing, which wires the amplifier as a unity-gain follower.
@@ -84,24 +108,27 @@ def netlist(circuit: Circuit, corner: Corner, vdd: float, cl: float, window: flo
     saves = " ".join(
         f"@{d.name.lower()}[{q}]" for d in circuit.devices for q in ("id", "gm", "vds", "vdsat")
     )
-    mid = vdd * corner.vdd_scale / 2
+    supply = vdd * corner.vdd_scale
+    mid = supply / 2
     delay, edge = window * 0.05, window / 1000
     return f"""{_header(circuit, corner, vdd, cl)}\
 Vin inp 0 dc {mid:g} ac 1 pulse({mid - STEP / 2:g} {mid + STEP / 2:g} {delay:g} {edge:g} {edge:g} {window:g} 1)
 Lfb out inn 1e9
-Cfb inn 0 1e9
+Cfb inn cm 1e9
+Vcm cm 0 dc 0 ac 0
 .control
 set numdgt=7
 op
 print {saves} i(vdd) v(out)
 ac dec 20 10 10g
 wrdata ac.txt v(out)
-alter lfb=1e-15
+{REJECTION_ANALYSIS if "rejection" in extras else ""}alter lfb=1e-15
 alter cfb=1e-21
 tran {window / points:g} {delay + 2 * window:g}
 linearize v(inp) v(out)
 wrdata step.txt v(inp) v(out)
-.endc
+{NOISE_ANALYSIS if "noise" in extras else ""}\
+{RANGE_ANALYSIS.format(supply=supply, step=supply / 180, tail=circuit.tail) if "range" in extras else ""}.endc
 .end
 """
 
@@ -117,7 +144,7 @@ def _run_decks(netlists: list[str]) -> tuple[list, bool]:
         script = ["* driver", "R1 a 0 1", ".control", "set num_threads=1"]
         for i, text in enumerate(netlists):
             Path(tmp, f"{i}.sp").write_text(
-                text.replace("ac.txt", f"{i}-ac.txt").replace("step.txt", f"{i}-step.txt"))
+                re.sub(r"^wrdata (\w+)", rf"wrdata {i}-\1", text, flags=re.MULTILINE))
             script += [f"echo {_MARK}{i}", f"source {i}.sp", "remcirc", "destroy all"]
         script += [f"echo {_MARK}end", ".endc", ".end", ""]
         Path(tmp, "driver.sp").write_text("\n".join(script))
@@ -135,18 +162,19 @@ def _run_decks(netlists: list[str]) -> tuple[list, bool]:
             logs[label.strip()] = body
         clean = "end" in logs
         results = []
-        for i in range(len(netlists)):
+        for i, text in enumerate(netlists):
             try:
-                tables = [np.loadtxt(Path(tmp, f"{i}-{kind}.txt"), ndmin=2) for kind in ("ac", "step")]
-                ok = all(t.shape[0] >= 10 and np.isfinite(t).all() for t in tables)
-                results.append((logs[str(i)], *tables) if ok else None)
+                tables = {kind: np.loadtxt(Path(tmp, f"{i}-{kind}.txt"), ndmin=2)
+                          for kind in re.findall(r"^wrdata (\w+)", text, re.MULTILINE)}
+                ok = all(t.shape[0] >= 10 and np.isfinite(t).all() for t in tables.values())
+                results.append((logs[str(i)], tables) if ok else None)
             except (OSError, ValueError, KeyError):
                 results.append(None)
     return results, clean
 
 
-def run_ngspice(netlists: list[str]) -> list[tuple[str, np.ndarray, np.ndarray] | None]:
-    """(log, AC table, step table) per deck, or None where the simulation failed.
+def run_ngspice(netlists: list[str]) -> list[tuple[str, dict[str, np.ndarray]] | None]:
+    """(log, {analysis: table}) per deck, or None where the simulation failed.
 
     Starting ngspice costs more than simulating one amplifier, so decks share a process.
     If one deck takes the process down, the others are re-run alone.
@@ -184,12 +212,34 @@ def ac_metrics(freq: np.ndarray, h: np.ndarray) -> dict | None:
     }
 
 
+def rejection_db(freq: np.ndarray, gain_db: np.ndarray, table: np.ndarray) -> np.ndarray:
+    """Differential gain over an unwanted gain, at the unwanted sweep's frequencies."""
+    unwanted = 20 * np.log10(np.maximum(np.hypot(table[:, 1], table[:, 2]), 1e-12))
+    return np.interp(np.log10(table[:, 0]), np.log10(freq), gain_db) - unwanted
+
+
+def input_range(vin: np.ndarray, vout: np.ndarray, tail: np.ndarray) -> tuple[float, float]:
+    """Input span around mid-supply where a follower tracks and the input pair keeps its bias.
+
+    Tracking alone is not enough: a starved amplifier still settles to the right voltage.
+    """
+    mid = len(vin) // 2
+    good = np.abs(vout - vin) <= RANGE_ERROR
+    good &= np.abs(tail / tail[mid] - 1) <= RANGE_CURRENT
+    if not good[mid]:
+        return float(vin[mid]), float(vin[mid])
+    bad_below, bad_above = np.nonzero(~good[:mid])[0], np.nonzero(~good[mid:])[0]
+    lo = bad_below[-1] + 1 if bad_below.size else 0
+    hi = mid + bad_above[0] - 1 if bad_above.size else len(vin) - 1
+    return float(vin[lo]), float(vin[hi])
+
+
 def simulate_many(topology: Topology, jobs: list[tuple[dict, Corner]], cl: float,
-                  vdd: float) -> list[dict | None]:
+                  vdd: float, extras: tuple[str, ...] = ()) -> list[dict | None]:
     """All metrics for each (sizes, corner)."""
     windows = [step_window(topology, sizes, cl) for sizes, _ in jobs]
     circuits = [topology.build(sizes) for sizes, _ in jobs]
-    decks = [netlist(c, corner, vdd, cl, w) for c, (_, corner), w in zip(circuits, jobs, windows)]
+    decks = [netlist(c, corner, vdd, cl, w, extras) for c, (_, corner), w in zip(circuits, jobs, windows)]
     return [
         result and _metrics(circuit, vdd * corner.vdd_scale, w, *result)
         for (_, corner), circuit, w, result in zip(jobs, circuits, windows, run_ngspice(decks))
@@ -197,14 +247,15 @@ def simulate_many(topology: Topology, jobs: list[tuple[dict, Corner]], cl: float
 
 
 def simulate(topology: Topology, sizes: dict, cl: float, vdd: float,
-             corner: Corner = NOMINAL) -> dict | None:
+             corner: Corner = NOMINAL, extras: tuple[str, ...] = ()) -> dict | None:
     """One design at one corner. None if the circuit does not bias up."""
-    return simulate_many(topology, [(sizes, corner)], cl, vdd)[0]
+    return simulate_many(topology, [(sizes, corner)], cl, vdd, extras)[0]
 
 
-def _metrics(circuit: Circuit, supply: float, window: float, text: str, ac: np.ndarray,
-             step: np.ndarray) -> dict | None:
+def _metrics(circuit: Circuit, supply: float, window: float, text: str,
+             tables: dict[str, np.ndarray]) -> dict | None:
     values = {k.lower(): float(v) for k, v in _PRINT.findall(text)}
+    ac, step = tables["ac"], tables["step"]
     metrics = ac_metrics(ac[:, 0], ac[:, 1] + 1j * ac[:, 2])
     if metrics is None:
         return None
@@ -215,6 +266,17 @@ def _metrics(circuit: Circuit, supply: float, window: float, text: str, ac: np.n
             for d in circuit.devices
         }
         supply_current = abs(values["i(vdd)"])
+        if "common" in tables:
+            args = metrics["freq"], metrics["mag_db"]
+            cmrr, psrr = (rejection_db(*args, tables[k]) for k in ("common", "supply"))
+            metrics.update(cmrr_db=float(cmrr[0]), psrr_db=float(psrr[0]), cmrr_curve=cmrr,
+                           psrr_curve=psrr, rejection_freq=tables["common"][:, 0])
+        if "range" in tables:
+            lo, hi = input_range(*tables["range"][:, [0, 1, 3]].T)
+            metrics.update(range_v=hi - lo, range_lo_v=lo, range_hi_v=hi)
+        if "noise" in tables:
+            metrics["noise_v"] = values["onoise_total"]
+            metrics["noise_freq"], metrics["noise_density"] = tables["noise"].T
     except KeyError:
         return None
     edges = step_metrics(step[:, 0], step[:, 1], step[:, 3], window)

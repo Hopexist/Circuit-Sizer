@@ -12,6 +12,7 @@ from circuit_sizer.simulator import (
     CORNERS,
     NOMINAL,
     ac_metrics,
+    input_range,
     netlist,
     run_ngspice,
     simulate,
@@ -128,6 +129,60 @@ def test_slew_is_set_by_tail_current(key):
     # parasitics make the real amplifier slower than I/C, never faster than a little
     assert 0.5 < m["slew_v_s"] / top.slew_guess(x, top.cl) < 1.1
     assert m["step"]["overshoot"] < 0.15
+
+
+# ---- noise, rejection, input range
+
+
+def test_noise_matches_device_formulas():
+    """White and 1/f parts against the SPICE2 equations for the four first-stage devices."""
+    x, top = hand_sizes("ota"), TOPOLOGIES["ota"]
+    m = simulate(top, x, top.cl, 1.8, NOMINAL, ("noise",))
+    psd = lambda f: np.interp(f, m["noise_freq"], m["noise_density"]) ** 2
+    flicker = (psd(1e3) - psd(1e6)) * 1e3
+    white = psd(1e6) - flicker / 1e6
+    gm1, gm3, i = m["op"]["M1"]["gm"], m["op"]["M3"]["gm"], m["op"]["M1"]["id"]
+    thermal = 2 * (8 / 3) * 1.38e-23 * 300.15 * (gm1 + gm3) / gm1**2
+    assert 1.0 < white / thermal < 1.5  # body transconductance adds to the gm-only formula
+    cox = 3.9 * 8.854e-12 / 4.1e-9
+    by_hand = sum(2 * kf * i / (cox * (x[ln] - 20e-9) ** 2) for kf, ln in ((2e-28, "L1"), (5e-29, "L3")))
+    assert flicker == pytest.approx(by_hand / gm1**2, rel=0.15)
+    # a one-pole follower integrates white noise over pi/2 times its bandwidth
+    total = math.sqrt(white * math.pi / 2 * m["gbw_hz"] + flicker * math.log(m["gbw_hz"]))
+    assert m["noise_v"] == pytest.approx(total, rel=0.15)
+
+
+def test_rejection_matches_two_input_superposition():
+    """CMRR again, from separate runs driving one input at a time."""
+    x, top = hand_sizes("ota"), TOPOLOGIES["ota"]
+    m = simulate(top, x, top.cl, 1.8, NOMINAL, ("rejection",))
+    deck = netlist(top.build(x), NOMINAL, 1.8, top.cl, step_window(top, x, top.cl))
+    only_inn = deck.replace("ac 1 pulse", "ac 0 pulse").replace("Vcm cm 0 dc 0 ac 0", "Vcm cm 0 dc 0 ac 1")
+    a, b = (t[1]["ac"][0] for t in run_ngspice([deck, only_inn]))
+    plus, minus = complex(a[1], a[2]), complex(b[1], b[2])
+    assert m["cmrr_db"] == pytest.approx(20 * math.log10(abs(plus) / abs(plus + minus)), abs=0.5)
+    # the mirror ties a five-transistor OTA's output to the supply: gain from it is close to one
+    assert m["psrr_db"] == pytest.approx(m["gain_db"], abs=2)
+
+
+def test_input_range_is_where_the_pair_stays_biased():
+    vin = np.linspace(0, 1.8, 181)
+    vout = np.where(vin > 1.5, 1.5, vin)
+    tail = np.where(vin < 0.6, 0.5, 1.0)
+    assert input_range(vin, vout, tail) == pytest.approx((0.6, 1.51), abs=0.011)
+    x, top = hand_sizes("ota"), TOPOLOGIES["ota"]
+    m = simulate(top, x, top.cl, 1.8, NOMINAL, ("range",))
+    # below this input the tail source would need less voltage than its Vdsat
+    vgs = 0.9 - m["op"]["M5"]["vds"]
+    assert m["range_lo_v"] == pytest.approx(vgs + m["op"]["M5"]["vdsat"], abs=0.1)
+
+
+def test_search_only_runs_the_analyses_it_needs():
+    assert default_problem("ota").extras == ()
+    p = default_problem("ota", noise_v=100e-6)
+    assert p.extras == ("noise",)
+    r = Sizer(p, effort="quick").run()
+    assert r["feasible"] and max(c["metrics"]["noise_v"] for c in r["corners"]) <= 100e-6
 
 
 # ---- optimizer
