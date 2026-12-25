@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import json
 import sys
 from pathlib import Path
@@ -63,7 +64,11 @@ def print_result(r: dict) -> None:
 
 def export_html(runs: list[dict], out: Path) -> None:
     """The UI page with results baked in; opens from disk, no server."""
-    page = (Path(__file__).parent / "web" / "index.html").read_text()
+    web = Path(__file__).parent / "web"
+    page = (web / "index.html").read_text()
+    for font in web.glob("*.woff2"):
+        encoded = base64.b64encode(font.read_bytes()).decode()
+        page = page.replace(f"url({font.name})", f"url(data:font/woff2;base64,{encoded})")
     data = json.dumps(runs, separators=(",", ":")).replace("<", "\\u003c")
     marker = '<script id="baked" type="application/json">[]</script>'
     if marker not in page:

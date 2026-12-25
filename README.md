@@ -1,1 +1,66 @@
-# Circuit-Sizer
+# Circuit Sizer
+
+Give it targets for an amplifier (gain, bandwidth, phase margin, slew rate, load). It drives
+[ngspice](https://ngspice.sourceforge.io) with SciPy until it finds transistor sizes that meet
+them on the least power, then checks the design hot, cold, fast, slow and at ±10% supply.
+
+![A sized two-stage op-amp with its schematic and results](docs/screenshot.png)
+
+The example above: a two-stage op-amp driving 2 pF from 1.8 V.
+
+| | Target | Hand calculation | Sized | Worst corner |
+|---|---|---|---|---|
+| DC gain | at least 70 dB | 80.1 dB | 72.6 dB | 71.6 dB |
+| Unity-gain bandwidth | at least 20 MHz | 14.8 MHz (misses) | 29.3 MHz | 21.4 MHz |
+| Phase margin | at least 60° | 67.5° | 69.8° | 60.5° |
+| Slew rate | at least 10 V/µs | 14.5 V/µs | 10.3 V/µs | 10.0 V/µs |
+| Power | lowest | 167 µW | 57.5 µW | 64.0 µW |
+
+## Run it
+
+```bash
+./scripts/setup.sh            # installs ngspice and a .venv (Linux with apt, or macOS with Homebrew)
+. .venv/bin/activate
+circuit-sizer ui              # web app at http://127.0.0.1:8180
+```
+
+Or stay in the terminal:
+
+```bash
+circuit-sizer run miller --gain 70 --gbw 20e6 --pm 60 --slew 10e6 --cl 2e-12 --out run.json
+circuit-sizer report run.json -o report.html    # one self-contained page to share
+```
+
+`circuit-sizer run` exits with 0 when every target is met and 1 when one is missed.
+
+To see finished runs without installing anything, download `docs/index.html` and open it.
+
+## How it works
+
+1. **Hand calculation.** Square-law equations give a first guess.
+2. **Global search.** Differential evolution explores sizes on a log scale. Each candidate gets a
+   real ngspice bias point, AC sweep and step response.
+3. **Corners.** A second search optimizes the worst case over five process, voltage and
+   temperature corners. A design tuned only at the typical corner usually fails at another one.
+4. **Polish.** Nelder-Mead takes out the last few percent.
+
+Missing any target costs more than any power saving, so a near miss never beats a pass. When the
+targets are impossible, it says which ones it missed.
+
+Two amplifiers are included: `miller` (two-stage, Miller-compensated) and `ota` (five-transistor).
+
+## Limits
+
+- The transistor models are generic 180 nm-class BSIM3 cards written for this project. They behave
+  plausibly but are **not a foundry PDK**. Do not tape out from these numbers.
+- No noise, mismatch or layout parasitics yet. See the backlog in [docs/PLAN.md](docs/PLAN.md).
+- The search is heuristic: a good design, not a proven optimum. Over four seeds on
+  the example, power landed between 57 and 61 µW at normal effort and 58 and 70 µW at quick effort.
+
+## Development
+
+`pytest -q` runs the tests against real ngspice in about a minute. Design decisions are in
+[docs/PLAN.md](docs/PLAN.md).
+
+The UI font is Barlow Semi Condensed, under the SIL Open Font License
+([license](circuit_sizer/web/barlow-LICENSE.txt)).

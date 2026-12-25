@@ -34,7 +34,7 @@ class Job:
         self.error = None
         self.history: list[dict] = []
         self.result: dict | None = None
-        self.sweep_state = "idle"  # idle | running | done | failed
+        self.sweep_state = "idle"  # idle | running | done | failed | cancelled
         self.sweep_points: list[dict] = []
         self.stop = threading.Event()
         self.sizer = Sizer(problem, robust=robust, effort=effort, seed=seed,
@@ -56,8 +56,10 @@ class Job:
             self.sweep_points = points
             self.result["sweep"] = points
             self.sweep_state = "done"
+        except Cancelled:
+            self.sweep_state = "cancelled"
         except Exception as err:  # noqa: BLE001
-            self.error, self.sweep_state = str(err) or "Stopped", "failed"
+            self.error, self.sweep_state = str(err), "failed"
 
 
 class Jobs:
@@ -87,6 +89,7 @@ class Jobs:
         with self.lock:
             if self.busy() or job.state != "done":
                 return False
+            job.stop.clear()
             job.sweep_state, job.sweep_points = "running", []
         threading.Thread(target=job.run_sweep, daemon=True).start()
         return True

@@ -1,1 +1,645 @@
-<!doctype html><title>Circuit Sizer</title><script id="baked" type="application/json">[]</script>
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Circuit Sizer</title>
+<style>
+@font-face { font-family: "Barlow SC"; font-weight: 400; src: url(barlow-400.woff2) format("woff2"); font-display: swap; }
+@font-face { font-family: "Barlow SC"; font-weight: 600; src: url(barlow-600.woff2) format("woff2"); font-display: swap; }
+:root {
+  color-scheme: light;
+  --page: #e8edeb; --surface: #ffffff; --canvas: #f6f9f8; --dot: #cfd9d6;
+  --ink: #12282a; --ink-2: #51666a; --line: #d3dcda; --axis: #b3c0bd; --grid: #e6ebea;
+  --action: #12403f; --on-action: #ffffff; --focus: #257de0;
+  --poly: #cf3341; --ndiff: #2f8f5b; --pdiff: #b98018;
+  --s1: #257de0; --s2: #f47230;
+  --good: #006c10; --bad: #b3261e; --pick: #dcebe7;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  color-scheme: dark;
+  --page: #111617; --surface: #1b2122; --canvas: #161c1d; --dot: #2d3839;
+  --ink: #e7eeec; --ink-2: #9bacac; --line: #2f3a3b; --axis: #4a5859; --grid: #283132;
+  --action: #bfe3da; --on-action: #10302e; --focus: #6aabf1;
+  --poly: #f0616c; --ndiff: #54b881; --pdiff: #dba53f;
+  --s1: #338ced; --s2: #e76624;
+  --good: #53c556; --bad: #ff8a80; --pick: #24403c;
+} }
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --page: #111617; --surface: #1b2122; --canvas: #161c1d; --dot: #2d3839;
+  --ink: #e7eeec; --ink-2: #9bacac; --line: #2f3a3b; --axis: #4a5859; --grid: #283132;
+  --action: #bfe3da; --on-action: #10302e; --focus: #6aabf1;
+  --poly: #f0616c; --ndiff: #54b881; --pdiff: #dba53f;
+  --s1: #338ced; --s2: #e76624;
+  --good: #53c556; --bad: #ff8a80; --pick: #24403c;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--page); color: var(--ink);
+  font: 400 17px/1.45 "Barlow SC", "Arial Narrow", system-ui, sans-serif; }
+h1, h2, p, figure { margin: 0; }
+button, input, select { font: inherit; color: inherit; }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+
+.top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 28px; padding: 14px 24px; }
+.brand { font-weight: 600; font-size: 22px; }
+.runs { display: flex; flex-wrap: wrap; gap: 4px; flex: 1; }
+.runs button { border: 0; background: none; padding: 7px 12px; border-radius: 6px; cursor: pointer; color: var(--ink-2); }
+.runs button:hover { color: var(--ink); }
+.runs button[aria-pressed="true"] { background: var(--pick); color: var(--ink); font-weight: 600; }
+.quiet { border: 1px solid var(--axis); background: none; border-radius: 6px; padding: 6px 12px; cursor: pointer; }
+.quiet:hover { border-color: var(--ink-2); }
+
+.shell { display: grid; grid-template-columns: 264px minmax(0, 1fr); gap: 0 32px; padding: 8px 24px 48px; max-width: 1560px; margin: 0 auto; }
+form fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+.side { position: sticky; top: 16px; align-self: start; }
+.side h2 { font-size: 20px; margin-bottom: 10px; }
+.field { display: grid; grid-template-columns: 1fr 116px; align-items: center; gap: 10px; margin-bottom: 8px; }
+.field.wide { grid-template-columns: 1fr; gap: 3px; }
+.box { display: flex; align-items: center; background: var(--surface); border: 1px solid var(--axis); border-radius: 6px; }
+.box:focus-within { outline: 3px solid var(--focus); outline-offset: 1px; }
+.box input { width: 100%; min-width: 0; border: 0; background: none; padding: 7px 0 7px 10px; outline: 0; font-variant-numeric: tabular-nums; }
+.box span { padding: 0 10px 0 6px; color: var(--ink-2); font-size: 15px; white-space: nowrap; }
+select { width: 100%; background: var(--surface); border: 1px solid var(--axis); border-radius: 6px; padding: 8px; }
+.check { display: flex; gap: 9px; align-items: baseline; margin: 12px 0; }
+fieldset:disabled .box, fieldset:disabled select { background: none; border-color: var(--line); }
+.gap { margin-top: 20px; }
+.go { width: 100%; border: 0; border-radius: 6px; padding: 11px; font-weight: 600; font-size: 18px; cursor: pointer; background: var(--action); color: var(--on-action); }
+.go.stop { background: none; color: var(--bad); box-shadow: inset 0 0 0 2px var(--bad); }
+.note { color: var(--ink-2); font-size: 15px; margin-top: 10px; }
+.note code { color: var(--ink); }
+.problem { color: var(--bad); }
+
+.verdict { margin-bottom: 18px; }
+.verdict h1 { font-size: clamp(26px, 3vw, 38px); line-height: 1.12; font-weight: 600; text-wrap: balance; max-width: 26em; }
+.verdict p { color: var(--ink-2); margin-top: 6px; max-width: 100ch; }
+
+.stage { background: var(--canvas); border-radius: 10px; overflow: hidden; }
+.draw { overflow-x: auto; background-image: radial-gradient(var(--dot) 1px, transparent 1.3px); background-size: 20px 20px; }
+.draw svg { display: block; width: 100%; min-width: 660px; max-height: 560px; }
+.wire { stroke: var(--ink); stroke-width: 1.6; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.node { fill: var(--ink); }
+.gate { stroke: var(--poly); stroke-linecap: butt; fill: none; }
+.nch { stroke: var(--ndiff); } .pch { stroke: var(--pdiff); }
+.nchf { fill: var(--ndiff); } .pchf { fill: var(--pdiff); }
+.draw text { fill: var(--ink); font-size: 15px; paint-order: stroke; stroke: var(--canvas); stroke-width: 5px; stroke-linejoin: round; }
+.draw .nm { font-weight: 600; } .draw .dim { fill: var(--ink-2); }
+.dev { cursor: default; outline: 0; }
+.dev .halo { fill: transparent; }
+.dev:hover .halo, .dev:focus-visible .halo, .dev.on .halo { fill: var(--pick); }
+.replay { display: flex; align-items: center; gap: 14px; padding: 12px 18px 14px; border-top: 1px solid var(--line); }
+.replay input { flex: 1; min-width: 80px; accent-color: var(--action); height: 24px; }
+.replay output { min-width: 19em; text-align: right; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+
+table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+th, td { text-align: right; padding: 8px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+th { font-weight: 400; color: var(--ink-2); }
+th:first-child, td:first-child { text-align: left; padding-left: 0; color: var(--ink); }
+th:last-child, td:last-child { padding-right: 0; }
+td.main { font-weight: 600; }
+tr:last-child > * { border-bottom: 0; }
+.miss { color: var(--bad); }
+.ok { color: var(--good); }
+.scroll { overflow-x: auto; }
+section.block { margin-top: 34px; }
+.block h2 { font-size: 22px; font-weight: 600; }
+.block .lead { color: var(--ink-2); margin-bottom: 10px; max-width: 72ch; }
+.duo { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 34px 32px; margin-top: 34px; }
+.duo section.block { margin: 0; min-width: 0; }
+
+.plot { background: var(--surface); border-radius: 8px; padding: 12px 12px 6px; }
+.plot svg { display: block; width: 100%; touch-action: pan-y; }
+.plot text { fill: var(--ink-2); font-size: 14px; }
+.plot text.strong { fill: var(--ink); }
+.key { display: flex; flex-wrap: wrap; gap: 4px 18px; padding: 0 4px 6px; font-size: 15px; }
+.key i { display: inline-block; width: 18px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 7px; }
+.key i.dot { width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--s1); }
+details { font-size: 15px; color: var(--ink-2); padding: 4px; }
+details summary { cursor: pointer; width: max-content; }
+details .scroll { max-height: 220px; overflow: auto; }
+.tip { position: fixed; z-index: 5; pointer-events: none; background: var(--ink); color: var(--page); border-radius: 6px; padding: 7px 11px; font-size: 15px; line-height: 1.35; font-variant-numeric: tabular-nums; max-width: 260px; }
+.row { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+footer { color: var(--ink-2); font-size: 15px; margin-top: 40px; max-width: 80ch; }
+
+@media (max-width: 900px) {
+  .shell { grid-template-columns: minmax(0, 1fr); padding: 0 16px 40px; }
+  .top { padding: 12px 16px; }
+  .side { position: static; margin-top: 34px; order: 2; }
+  .live .side { order: 0; margin: 0 0 28px; }
+  .runs { order: 3; flex-basis: 100%; }
+  .quiet#theme { margin-left: auto; }
+  th, td { padding: 8px 7px; font-size: 16px; }
+  .block > .scroll th:first-child, .block > .scroll td:first-child { position: sticky; left: 0; background: var(--page); padding-right: 12px; white-space: normal; }
+  .replay { flex-wrap: wrap; }
+  .replay output { min-width: 0; width: 100%; text-align: left; }
+}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="brand">Circuit Sizer</div>
+  <nav class="runs" id="runs" aria-label="Runs"></nav>
+  <button class="quiet" id="theme" type="button">Dark theme</button>
+</header>
+<div class="shell" id="shell">
+  <form class="side" id="form" novalidate>
+    <h2>Targets</h2>
+    <fieldset id="fields">
+      <label class="field wide"><span>Amplifier</span><select name="topology" id="topology"></select></label>
+      <div class="gap" id="specs"></div>
+      <div class="gap">
+        <label class="field"><span>Load</span><span class="box"><input name="cl" inputmode="decimal"><span>pF</span></span></label>
+        <label class="field"><span>Supply</span><span class="box"><input name="vdd" inputmode="decimal"><span>V</span></span></label>
+        <label class="field wide"><span>Then aim for</span><select name="objective" id="objective"></select></label>
+        <label class="field wide" id="effortField"><span>Search effort</span><select name="effort">
+          <option value="quick">Quick, about 20 seconds</option>
+          <option value="normal">Normal, about a minute</option>
+          <option value="thorough">Thorough, several minutes</option></select></label>
+        <label class="check"><input type="checkbox" name="robust" checked><span>Hold targets at all five corners</span></label>
+      </div>
+    </fieldset>
+    <button class="go" id="go" type="submit">Size this amplifier</button>
+    <p class="note" id="note" role="status"></p>
+  </form>
+  <main id="main">
+    <div class="verdict"><h1 id="headline"></h1><p id="subline"></p></div>
+    <div class="stage">
+      <div class="draw" id="draw"></div>
+      <div class="replay" id="replay">
+        <button class="quiet" id="play" type="button">Replay search</button>
+        <input type="range" id="scrub" min="0" value="0" aria-label="Step through the search">
+        <output id="step"></output>
+      </div>
+    </div>
+    <div id="results"></div>
+    <footer>Every number here comes from ngspice, using generic 180&nbsp;nm BSIM3 models. They are not a foundry kit: good for learning the trade-offs, not for tape-out.</footer>
+  </main>
+</div>
+<div class="tip" id="tip" hidden></div>
+<script id="baked" type="application/json">[]</script>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => "&#" + c.charCodeAt(0) + ";");
+
+/* ---------- units ---------- */
+const M = {
+  gain_db:  { label: "DC gain",              dir: "min", unit: "dB",   k: 1 },
+  gbw_hz:   { label: "Unity-gain bandwidth", dir: "min", unit: "MHz",  k: 1e-6 },
+  pm_deg:   { label: "Phase margin",         dir: "min", unit: "°",    k: 1 },
+  slew_v_s: { label: "Slew rate",            dir: "min", unit: "V/µs", k: 1e-6 },
+  power_w:  { label: "Power",                dir: "max", unit: "µW",   k: 1e6 },
+  area_m2:  { label: "Active area",          dir: "max", unit: "µm²",  k: 1e12 },
+};
+const AIMS = { power_w: "Lowest power", area_m2: "Smallest area", gbw_hz: "Highest bandwidth", gain_db: "Highest gain" };
+const num = (v, d = 3) => {
+  if (v === 0) return "0";
+  const a = Math.abs(v);
+  return a >= 10 ** (d - 1) ? Math.round(v).toLocaleString("en-US") : String(+v.toPrecision(d));
+};
+const eng = (v, unit) => {
+  if (!v) return "0 " + unit;
+  const steps = [[1e9, "G"], [1e6, "M"], [1e3, "k"], [1, ""], [1e-3, "m"], [1e-6, "µ"], [1e-9, "n"], [1e-12, "p"], [1e-15, "f"]];
+  const s = steps.find(([k]) => Math.abs(v) >= k * 0.9995) || steps.at(-1);
+  return num(v / s[0]) + " " + s[1] + unit;
+};
+const show = (key, v) => {
+  if (v == null) return "–";
+  if (key === "gain_db") return v.toFixed(1) + " dB";
+  if (key === "pm_deg") return v.toFixed(1) + "°";
+  if (key === "gbw_hz") return eng(v, "Hz");
+  if (key === "power_w") return eng(v, "W");
+  return num(v * M[key].k) + " " + M[key].unit;
+};
+const um = v => (v * 1e6).toFixed(2);
+const meets = (key, v, target) => M[key].dir === "min" ? v >= target : v <= target;
+
+/* ---------- state ---------- */
+const state = { info: null, runs: JSON.parse($("baked").textContent), at: 0, i: 0, job: null, playing: null };
+const run = () => state.runs[state.at];
+const entry = () => run().history[state.i];
+const isFinal = () => !run().live && state.i === run().history.length - 1;
+const design = () => isFinal() ? run() : entry();
+const worst = (r, key) => {
+  const all = (r.corners || []).map(c => c.metrics && c.metrics[key]);
+  if (!all.length || all.some(v => v == null)) return null;
+  return Math[M[key].dir === "min" ? "min" : "max"](...all);
+};
+const missed = (specs, get) => Object.keys(specs).filter(k => get(k) == null || !meets(k, get(k), specs[k]));
+const list = a => a.length < 2 ? a.join("") : a.slice(0, -1).join(", ") + " and " + a.at(-1);
+const names = keys => list(keys.map(k => M[k].label.replace("Unity-gain b", "B").replace(/^./, c => k === "gain_db" ? c : c.toLowerCase())));
+
+/* ---------- tooltip ---------- */
+const tip = $("tip");
+function showTip(html, x, y) {
+  tip.innerHTML = html; tip.hidden = false;
+  const w = tip.offsetWidth, h = tip.offsetHeight;
+  tip.style.left = Math.max(8, Math.min(innerWidth - w - 8, x + 14 + w > innerWidth ? x - w - 14 : x + 14)) + "px";
+  tip.style.top = Math.max(8, y - h - 12) + "px";
+}
+const hideTip = () => { tip.hidden = true; };
+
+/* ---------- schematic ---------- */
+/* x, y is the channel centre; side is where the gate sits: -1 left, +1 right */
+const LAYOUT = {
+  miller: {
+    box: [30, 6, 930, 508],
+    at: { M8: [120, 410, 1], M5: [360, 410, -1], M1: [260, 290, -1], M2: [460, 290, 1], M3: [260, 130, 1], M4: [460, 130, -1], M6: [780, 130, -1], M7: [780, 410, -1] },
+    wires: ["M80 40H780", "M80 480H900", "M120 40V94M260 40V94M460 40V94M780 40V94", "M120 126V374", "M120 345H170V410", "M156 410H324",
+      "M120 446V480M360 446V480M780 446V480", "M220 410V462H680V410H744", "M260 326V345H460V326M360 345V374", "M260 166V254M460 166V254",
+      "M296 130H424", "M260 210H345V130", "M460 210H580V130H744", "M580 210H604M656 210H694M706 210H780", "M780 166V374",
+      "M780 270H900V356M900 368V480", "M190 290H224M496 290H530"],
+    dots: [[120, 345], [220, 410], [360, 345], [260, 210], [345, 130], [460, 210], [580, 210], [780, 210], [780, 270], [120, 40], [260, 40], [460, 40], [780, 40], [120, 480], [360, 480], [780, 480], [900, 480], [170, 410]],
+    source: [120, 110], rz: [604, 210], cc: [700, 210], cl: [900, 362],
+    text: [["in−", 182, 295, "end"], ["in+", 538, 295, "start"], ["out", 908, 262, "end"]],
+  },
+  ota: {
+    box: [30, 6, 740, 508],
+    at: { M8: [120, 410, 1], M5: [360, 410, -1], M1: [260, 290, -1], M2: [460, 290, 1], M3: [260, 130, 1], M4: [460, 130, -1] },
+    wires: ["M80 40H460", "M80 480H660", "M120 40V94M260 40V94M460 40V94", "M120 126V374", "M120 345H170V410", "M156 410H324",
+      "M120 446V480M360 446V480", "M260 326V345H460V326M360 345V374", "M260 166V254M460 166V254", "M296 130H424", "M260 210H345V130",
+      "M460 210H660V356M660 368V480", "M190 290H224M496 290H530"],
+    dots: [[120, 345], [170, 410], [360, 345], [260, 210], [345, 130], [460, 210], [120, 40], [260, 40], [460, 40], [120, 480], [360, 480], [660, 480]],
+    source: [120, 110], cl: [660, 362],
+    text: [["in+", 182, 295, "end"], ["in−", 538, 295, "start"], ["out", 668, 202, "end"]],
+  },
+};
+const scale = (v, lo, hi, a, b) => a + (b - a) * Math.min(1, Math.max(0, Math.log(v / lo) / Math.log(hi / lo)));
+
+function mos(d, [x, y, side], op) {
+  const half = scale(d.w, 0.42e-6, 100e-6, 7, 32), thick = scale(d.l, 0.18e-6, 2e-6, 3, 13);
+  const ch = x + side * 11, gate = ch + side * (thick / 2 + 5), lead = half - 3;
+  const p = d.kind === "pch", src = p ? -1 : 1;
+  /* arrow on the source lead: into the channel for p, out of it for n */
+  const ay = y + src * lead, tipX = p ? ch - side * thick / 2 : x, back = p ? tipX - side * 8 : tipX + side * 8;
+  const lx = x - side * 12, anchor = side > 0 ? "end" : "start";
+  const kind = d.kind === "pch" ? "pch" : "nch";
+  const about = `${d.name}, ${d.role}, W ${um(d.w)} µm, L ${um(d.l)} µm`;
+  return `<g class="dev" tabindex="0" role="img" aria-label="${esc(about)}" data-dev="${esc(d.name)}">
+    <rect class="halo" x="${x - 42}" y="${y - 38}" width="84" height="76" rx="8"/>
+    <path class="wire" d="M${x} ${y - 36}V${y - lead}H${ch}M${x} ${y + 36}V${y + lead}H${ch}M${gate} ${y}H${x + side * 36}"/>
+    <path class="${kind}" stroke-width="${thick}" d="M${ch} ${y - half}V${y + half}"/>
+    <path class="gate" stroke-width="3" d="M${gate} ${y - half}V${y + half}"/>
+    <path class="${kind}f" d="M${tipX} ${ay}L${back} ${ay - 4.5}V${ay + 4.5}Z"/>
+    <text class="nm" x="${lx}" y="${y - 3}" text-anchor="${anchor}">${esc(d.name)}</text>
+    <text class="dim" x="${lx}" y="${y + 15}" text-anchor="${anchor}">${um(d.w)} / ${um(d.l)}</text></g>`;
+}
+function drawSchematic(d) {
+  const r = run(), L = LAYOUT[r.problem.topology], s = d.sizes;
+  let g = L.wires.map(w => `<path class="wire" d="${w}"/>`).join("");
+  g += L.dots.map(([x, y]) => `<circle class="node" cx="${x}" cy="${y}" r="3.2"/>`).join("");
+  const [ix, iy] = L.source;
+  g += `<circle class="wire" cx="${ix}" cy="${iy}" r="16" style="fill:var(--canvas)"/><path class="wire" d="M${ix} ${iy - 8}V${iy + 7}M${ix - 4} ${iy + 2}L${ix} ${iy + 8}L${ix + 4} ${iy + 2}"/>
+    <text class="dim" x="${ix + 24}" y="${iy + 5}">${eng(s.Ibias, "A")}</text>`;
+  const cap = (x, y, vertical) => vertical
+    ? `<path class="wire" stroke-width="3" d="M${x - 14} ${y - 6}H${x + 14}M${x - 14} ${y + 6}H${x + 14}"/>`
+    : `<path class="wire" d="M${x - 6} ${y - 14}V${y + 14}M${x + 6} ${y - 14}V${y + 14}"/>`;
+  if (L.rz) {
+    const [x, y] = L.rz, [cx, cy] = L.cc;
+    g += `<path class="wire" d="M${x} ${y}l4 -8l8 16l8 -16l8 16l8 -16l8 16l8 -8"/><text class="nm" x="${x + 26}" y="${y + 30}" text-anchor="middle">Rz</text><text class="dim" x="${x + 26}" y="${y + 48}" text-anchor="middle">${eng(s.Rz, "Ω")}</text>`;
+    g += cap(cx, cy) + `<text class="nm" x="${cx}" y="${cy + 30}" text-anchor="middle">Cc</text><text class="dim" x="${cx}" y="${cy + 48}" text-anchor="middle">${eng(s.Cc, "F")}</text>`;
+  }
+  const [lx, ly] = L.cl;
+  g += cap(lx, ly, true) + `<text class="nm" x="${lx + 20}" y="${ly - 8}" text-anchor="start"></text><text class="dim" x="${lx - 20}" y="${ly + 5}" text-anchor="end">${eng(r.problem.cl, "F")}</text>`;
+  g += L.text.map(([t, x, y, a]) => `<text class="nm" x="${x}" y="${y}" text-anchor="${a}">${t}</text>`).join("");
+  g += `<text class="nm" x="74" y="45" text-anchor="end">${num(r.problem.vdd)} V</text><text class="nm" x="74" y="485" text-anchor="end">0 V</text>`;
+  g += d.devices.map(dev => L.at[dev.name] ? mos(dev, L.at[dev.name]) : "").join("");
+  $("draw").innerHTML = `<svg viewBox="${L.box.join(" ")}" role="group" aria-label="${esc(r.problem.title)} schematic. Symbol height follows W and thickness follows L, on a log scale.">${g}</svg>`;
+  $("draw").querySelectorAll(".dev").forEach(el => {
+    const dev = d.devices.find(q => q.name === el.dataset.dev), op = d.nominal && d.nominal.op[dev.name];
+    const text = `<b>${esc(dev.name)}</b> ${esc(dev.role)}` + (op ? `<br>${eng(op.id, "A")}, gm ${eng(op.gm, "S")}<br>gm/Id ${num(op.gm / op.id)} per volt<br>${Math.round((op.vds - op.vdsat) * 1000)} mV beyond saturation` : "");
+    const pop = () => { const b = el.querySelector(".halo").getBoundingClientRect(); showTip(text, b.right - 14, b.top + 10); mark(dev.name); };
+    el.addEventListener("pointerenter", pop); el.addEventListener("focus", pop);
+    el.addEventListener("pointerleave", () => { hideTip(); mark(); }); el.addEventListener("blur", () => { hideTip(); mark(); });
+  });
+}
+const mark = name => document.querySelectorAll("[data-row]").forEach(r => { r.style.background = r.dataset.row === name ? "var(--pick)" : ""; });
+
+/* ---------- charts ---------- */
+const lin = (a, b, p, q) => v => p + (v - a) / (b - a) * (q - p);
+const niceTicks = (a, b, n) => {
+  const raw = (b - a) / n, mag = 10 ** Math.floor(Math.log10(raw)), step = [1, 2, 2.5, 5, 10].map(m => m * mag).find(s => s >= raw);
+  const out = []; for (let v = Math.ceil(a / step - 1e-9) * step; v <= b + step * 1e-6; v += step) out.push(+v.toPrecision(10)); return out;
+};
+/* o: {x:{log,label,fmt,min,max}, y:{...,ticks}, series:[{name,color,pts,step,dots}], refs:[{y,label}], marks:[{x,label}], at} */
+function chart(host, o) {
+  const W = Math.max(300, host.clientWidth - 24), H = o.h || 260, L = 56, R = 14, T = 12, B = 44;
+  const all = o.series.flatMap(s => s.pts);
+  const range = (ax, k) => {
+    const vals = all.map(p => p[k]).concat(k ? (o.refs || []).map(r => r.y) : []);
+    let a = ax.min ?? Math.min(...vals), b = ax.max ?? Math.max(...vals);
+    if (ax.log) return [Math.log10(a), Math.log10(b)];
+    if (a === b) { a -= 1; b += 1; }
+    return [a, b];
+  };
+  const [xa, xb] = range(o.x, 0), [ya, yb] = range(o.y, 1);
+  const f = (ax, v) => ax.log ? Math.log10(v) : v;
+  const sx = lin(xa, xb, L, W - R), sy = lin(ya, yb, H - B, T);
+  const X = v => sx(f(o.x, v)), Y = v => sy(f(o.y, v));
+  const ticks = (ax, a, b, n) => {
+    if (ax.ticks) return ax.ticks;
+    if (!ax.log) return niceTicks(a, b, n);
+    const full = []; for (let d = Math.floor(a); d <= b; d++) for (const m of (b - a < 1.6 ? [1, 2, 5] : [1])) { const v = m * 10 ** d; if (Math.log10(v) >= a - 1e-9 && Math.log10(v) <= b + 1e-9) full.push(v); }
+    const skip = Math.ceil(full.length / n); return full.filter((_, i) => i % skip === 0);
+  };
+  let g = "";
+  for (const v of ticks(o.y, ya, yb, 5)) g += `<path d="M${L} ${Y(v)}H${W - R}" stroke="var(--grid)"/><text x="${L - 8}" y="${Y(v) + 5}" text-anchor="end">${o.y.fmt(v)}</text>`;
+  for (const v of ticks(o.x, xa, xb, W < 420 ? 4 : 7)) g += `<text x="${X(v)}" y="${H - B + 19}" text-anchor="middle">${o.x.fmt(v)}</text>`;
+  g += `<path d="M${L} ${H - B}H${W - R}" stroke="var(--axis)"/><text x="${(L + W - R) / 2}" y="${H - 5}" text-anchor="middle">${o.x.label}</text>`;
+  for (const m of o.marks || []) g += `<path d="M${X(m.x)} ${T}V${H - B}" stroke="var(--axis)"/><text x="${X(m.x) + 6}" y="${T + 11}">${m.label}</text>`;
+  for (const r of o.refs || []) g += `<path d="M${L} ${Y(r.y)}H${W - R}" stroke="var(--ink-2)" stroke-width="1.5" stroke-dasharray="6 4"/><text class="strong" x="${r.left ? L + 6 : W - R - 4}" y="${Y(r.y) - 6}" text-anchor="${r.left ? "start" : "end"}">${r.label}</text>`;
+  g += `<clipPath id="c${host.id}"><rect x="${L}" y="${T - 6}" width="${W - L - R + 6}" height="${H - B - T + 6}"/></clipPath><g clip-path="url(#c${host.id})">`;
+  for (const s of o.series) {
+    const d = s.pts.map(([x, y], i) => i === 0 ? `M${X(x)} ${Y(y)}` : s.step ? `H${X(x)}V${Y(y)}` : `L${X(x)} ${Y(y)}`).join("");
+    g += `<path d="${d}" fill="none" stroke="${s.color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
+  }
+  g += "</g>";
+  for (const s of o.series) if (s.dots) s.pts.forEach(p => { g += `<circle cx="${X(p[0])}" cy="${Y(p[1])}" r="${s.dots}" fill="${p[2] ? s.color : "var(--surface)"}" stroke="${s.color}" stroke-width="1.5"/>`; });
+  if (o.at) g += `<circle cx="${X(o.at[0])}" cy="${Y(o.at[1])}" r="7" fill="none" stroke="var(--ink)" stroke-width="2"/>`;
+  g += `<path class="cross" stroke="var(--ink-2)" visibility="hidden"/>` + o.series.map(s => `<circle class="spot" r="4.5" fill="${s.color}" stroke="var(--surface)" stroke-width="2" visibility="hidden"/>`).join("");
+  host.innerHTML = (o.series.length > 1 ? `<div class="key">${o.series.map(s => `<span><i style="background:${s.color}"></i>${s.name}</span>`).join("")}</div>` : "") + (o.key || "") +
+    `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(o.title)}">${g}</svg><details><summary>Show numbers</summary></details>`;
+  const svg = host.querySelector("svg"), cross = svg.querySelector(".cross"), spots = [...svg.querySelectorAll(".spot")];
+  svg.addEventListener("pointermove", e => {
+    const b = svg.getBoundingClientRect(), px = (e.clientX - b.left) * W / b.width;
+    if (px < L - 8 || px > W - R + 8) return leave();
+    const near = pts => pts.reduce((m, p) => Math.abs(X(p[0]) - px) < Math.abs(X(m[0]) - px) ? p : m);
+    const hit = o.series.map(s => near(s.pts));
+    cross.setAttribute("d", `M${X(hit[0][0])} ${T}V${H - B}`); cross.setAttribute("visibility", "visible");
+    hit.forEach((p, i) => { const inside = Y(p[1]) <= H - B + 1 && Y(p[1]) >= T - 7; spots[i].setAttribute("cx", X(p[0])); spots[i].setAttribute("cy", Y(p[1])); spots[i].setAttribute("visibility", inside ? "visible" : "hidden"); });
+    showTip(`${o.x.tip(hit[0][0])}<br>` + o.series.map((s, i) => `${o.series.length > 1 ? s.name + " " : ""}<b>${o.y.tip(hit[i][1])}</b>${s.note ? s.note(hit[i]) : ""}`).join("<br>") + (o.refs || []).map(r => `<br>${r.label}`).join(""), e.clientX, e.clientY);
+  });
+  const leave = () => { hideTip(); cross.setAttribute("visibility", "hidden"); spots.forEach(s => s.setAttribute("visibility", "hidden")); };
+  svg.addEventListener("pointerleave", leave);
+  host.querySelector("details").addEventListener("toggle", e => {
+    if (!e.target.open || e.target.querySelector("table")) return;
+    e.target.insertAdjacentHTML("beforeend", `<div class="scroll"><table><tr><th>${o.x.label}</th>${o.series.map(s => `<th>${s.name}</th>`).join("")}</tr>${o.series[0].pts.map((p, i) => `<tr><td>${o.x.tip(p[0])}</td>${o.series.map(s => `<td>${s.pts[i] ? o.y.tip(s.pts[i][1]) : "–"}</td>`).join("")}</tr>`).join("")}</table></div>`);
+  });
+}
+
+/* ---------- page ---------- */
+function headline() {
+  const r = run(), specs = r.problem.specs;
+  if (r.live) {
+    const e = entry();
+    $("headline").textContent = !e ? "Starting the search" : e.feasible ? `Meeting every target on ${show("power_w", e.nominal.power_w)}, still improving` : "Looking for a design that meets every target";
+    $("subline").textContent = `${(r.simulations || 0).toLocaleString("en-US")} circuits simulated so far.`;
+    return;
+  }
+  const miss = missed(specs, k => r.robust ? worst(r, k) : r.nominal && r.nominal[k]);
+  const where = r.robust ? " at all five corners" : " at the typical corner";
+  const p = show("power_w", r.nominal && r.nominal.power_w);
+  $("headline").textContent = r.feasible ? `Meets every target${where} on ${p}`
+    : miss.length ? `Misses ${names(miss)}${where}` : "A transistor leaves saturation, so this design is not safe to use";
+  const h = r.hand.nominal, hm = h ? missed(specs, k => h[k]) : [];
+  const count = `${r.simulations.toLocaleString("en-US")} circuits simulated in ${Math.round(r.seconds)} seconds.`;
+  const advice = r.feasible ? "" : "This is the closest design found. Relax a target or raise the search effort. ";
+  $("subline").textContent = advice + (h ? `The hand calculation it started from draws ${show("power_w", h.power_w)}${hm.length ? ` and misses ${names(hm)}` : ""}. ` : "") + count;
+}
+function specTable(d) {
+  const r = run(), specs = r.problem.specs, h = r.hand && r.hand.nominal, fin = isFinal();
+  const cell = (k, v, cls = "") => {
+    const bad = v != null && specs[k] != null && !meets(k, v, specs[k]);
+    return `<td class="${cls}${bad ? " miss" : ""}">${bad ? "✕ " : ""}${show(k, v)}</td>`;
+  };
+  return `<section class="block"><h2>Results</h2><div class="scroll"><table>
+    <tr><th></th><th>Target</th><th>Hand calculation</th><th>${fin ? "Sized" : "This step"}</th><th>Worst corner</th></tr>
+    ${Object.keys(M).map(k => `<tr><td>${M[k].label}</td><td>${specs[k] != null ? (M[k].dir === "min" ? "at least " : "at most ") + show(k, specs[k]) : "–"}</td>${cell(k, h && h[k])}${cell(k, d.nominal && d.nominal[k], "main")}${cell(k, fin ? worst(r, k) : null)}</tr>`).join("")}
+  </table></div></section>`;
+}
+function cornerTable(r) {
+  const ok = c => c.feasible ? `<span class="ok">✓ Pass</span>` : `<span class="miss">✕ Miss</span>`;
+  return `<section class="block"><h2>Corners</h2><p class="lead">Slow and fast silicon, −40 to 125 °C, supply ±10%, on-chip R and C shifted too.</p><div class="scroll"><table>
+    <tr><th></th><th>Gain</th><th>Bandwidth</th><th>Margin</th><th>Slew</th><th>Power</th><th></th></tr>
+    ${r.corners.map(c => `<tr><td>${esc(c.name)}</td>${["gain_db", "gbw_hz", "pm_deg", "slew_v_s", "power_w"].map(k => { const v = c.metrics && c.metrics[k], t = r.problem.specs[k]; return `<td class="${v != null && t != null && !meets(k, v, t) ? "miss" : ""}">${show(k, v)}</td>`; }).join("")}<td>${ok(c)}</td></tr>`).join("")}
+  </table></div></section>`;
+}
+function deviceTable(d) {
+  return `<section class="block"><h2>Devices</h2><p class="lead">Sizes sit on a 10 nm grid.</p><div class="scroll"><table>
+    <tr><th></th><th>W</th><th>L</th><th>Current</th><th>gm/Id</th></tr>
+    ${d.devices.map(q => { const op = d.nominal && d.nominal.op[q.name]; return `<tr data-row="${esc(q.name)}"><td>${esc(q.name)} ${esc(q.role.toLowerCase())}</td><td>${um(q.w)} µm</td><td>${um(q.l)} µm</td><td>${op ? eng(op.id, "A") : "–"}</td><td>${op ? num(op.gm / op.id) + " /V" : "–"}</td></tr>`; }).join("")}
+  </table></div>${isFinal() ? `<div class="row"><button class="quiet" type="button" id="getNet">Download netlist</button><button class="quiet" type="button" id="getRun">Download run</button></div>` : ""}</section>`;
+}
+const AX = {
+  freq: { log: true, label: "Frequency", fmt: v => eng(v, "Hz"), tip: v => eng(v, "Hz") },
+  sims: { label: "Circuits simulated", fmt: v => num(v), tip: v => num(v, 9) + " simulated", min: 0 },
+};
+function charts(d) {
+  const r = run(), h = r.hand && r.hand.nominal, n = d.nominal, specs = r.problem.specs;
+  const pair = key => [{ name: isFinal() ? "Sized" : "This step", color: "var(--s1)", pts: n.bode.freq.map((f, i) => [f, n.bode[key][i]]) }]
+    .concat(h ? [{ name: "Hand calculation", color: "var(--s2)", pts: h.bode.freq.map((f, i) => [f, h.bode[key][i]]) }] : []);
+  if (n) {
+    const top = Math.ceil(Math.max(...n.bode.mag_db, ...(h ? h.bode.mag_db : [])) / 20) * 20;
+    chart($("gain"), { title: "Open-loop gain against frequency", x: { ...AX.freq, max: 1e9 }, y: { min: -40, max: top, fmt: v => num(v), tip: v => v.toFixed(1) + " dB", ticks: niceTicks(-40, top, 6) }, series: pair("mag_db"), refs: [{ y: 0, label: `Unity gain, crossed at ${show("gbw_hz", n.gbw_hz)}`, left: true }] });
+    chart($("phase"), { title: "Open-loop phase against frequency", x: { ...AX.freq, max: 1e9 }, y: { min: -225, max: 15, ticks: [0, -45, -90, -135, -180], fmt: v => v + "°", tip: v => v.toFixed(0) + "°" }, series: pair("phase_deg"), refs: specs.pm_deg ? [{ y: specs.pm_deg - 180, label: `Limit for ${num(specs.pm_deg)}° margin`, left: true }] : [], at: [n.gbw_hz, n.pm_deg - 180] });
+  }
+  const aim = r.problem.objective, k = M[aim].k, hist = r.history;
+  if (hist.length > 1) {
+    const marks = []; let last = "";
+    const label = { search: "Search", harden: "Corners", polish: "Polish" };
+    hist.forEach(e => { if (e.stage !== last) { if (e.stage !== "search") marks.push({ x: e.simulations, label: label[e.stage] }); last = e.stage; } });
+    const pts = hist.map(e => [e.simulations, e.nominal[aim] * k, e.feasible]);
+    const vals = pts.map(p => p[1]), pad = aim === "gain_db" ? {} : { min: Math.min(...vals) / 1.3, max: Math.max(...vals) * 1.3 }, cur = pts[state.i];
+    const end = Math.max(r.simulations || 0, pts.at(-1)[0]);
+    chart($("progress"), { title: `${M[aim].label} of the best design as the search runs`, x: { ...AX.sims, max: end }, y: { ...pad, log: aim !== "gain_db", fmt: v => num(v), tip: v => num(v) + " " + M[aim].unit },
+      series: [{ name: M[aim].label, color: "var(--s1)", pts, step: true, dots: 3, note: p => p[2] ? "<br>Targets met" : "<br>Targets not met" }], marks, at: cur,
+      key: `<div class="key"><span><i class="dot" style="background:var(--s1)"></i>Targets met</span><span><i class="dot"></i>Not met</span></div>` });
+  }
+  if ($("step-plot") && r.step) {
+    const s = r.step, u = 1e9;
+    chart($("step-plot"), { title: "Follower response to a 0.4 V step", x: { label: "Time (ns)", fmt: v => num(v), tip: v => num(v) + " ns" }, y: { fmt: v => v.toFixed(1), tip: v => v.toFixed(3) + " V" },
+      series: [{ name: "Output", color: "var(--s1)", pts: s.t.map((t, i) => [t * u, s.vout[i]]) }, { name: "Input", color: "var(--s2)", pts: s.t.map((t, i) => [t * u, s.vin[i]]) }] });
+  }
+  sweepChart();
+}
+function sweepChart() {
+  const r = run(), host = $("sweep");
+  if (!host) return;
+  const pts = (r.sweep || []).filter(p => p.power_w).sort((a, b) => a.target_hz - b.target_hz);
+  if (pts.length < 2) return;
+  const c = pts.map(p => [p.target_hz / 1e6, p.power_w * 1e6, p.feasible]);
+  chart(host, { title: "Lowest power at each bandwidth target", x: { log: true, label: "Bandwidth target (MHz)", ticks: c.map(p => p[0]), fmt: v => num(v), tip: v => num(v) + " MHz" },
+    y: { log: true, min: Math.min(...c.map(p => p[1])) / 1.4, max: Math.max(...c.map(p => p[1])) * 1.4, fmt: v => num(v), tip: v => num(v) + " µW" },
+    series: [{ name: "Power (µW)", color: "var(--s1)", pts: c, dots: 5, note: p => p[2] ? "" : "<br>Targets not met" }], at: c.find(p => Math.abs(p[0] * 1e6 / r.problem.specs.gbw_hz - 1) < 1e-6),
+    key: c.every(p => p[2]) ? "" : `<div class="key"><span><i class="dot" style="background:var(--s1)"></i>Targets met</span><span><i class="dot"></i>Not met</span></div>` });
+}
+function render() {
+  hideTip();
+  const r = run(), have = r && r.history.length;
+  $("replay").hidden = !have;
+  if (!r) {
+    $("headline").textContent = "Set your targets and size an amplifier";
+    $("subline").textContent = "Thousands of candidate circuits are simulated in ngspice. The best one appears here as it improves.";
+    $("draw").parentElement.hidden = true; $("results").innerHTML = ""; return;
+  }
+  $("draw").parentElement.hidden = !have;
+  headline();
+  if (!have) { $("results").innerHTML = ""; return; }
+  const d = design(), e = entry(), fin = isFinal();
+  $("scrub").max = r.history.length - 1; $("scrub").value = state.i; $("play").disabled = !!r.live;
+  $("step").textContent = `${e.simulations.toLocaleString("en-US")} simulated, ${show("power_w", e.nominal.power_w)}, ${e.feasible ? "targets met" : "targets not met"}`;
+  drawSchematic(d);
+  const open = [...document.querySelectorAll(".plot details[open]")].map(x => x.parentElement.id);
+  const canSweep = !r.live && r.job && r.problem.specs.gbw_hz;
+  const aim = M[r.problem.objective];
+  $("results").innerHTML = specTable(d) + `
+    <div class="duo">
+      <section class="block"><h2>Gain (dB)</h2><div class="plot" id="gain"></div></section>
+      <section class="block"><h2>Phase</h2><div class="plot" id="phase"></div></section>
+      ${r.step && fin ? `<section class="block"><h2>Step response (V)</h2><p class="lead">Wired as a follower. Rises at ${show("slew_v_s", r.step.slew_rise_v_s)}, falls at ${show("slew_v_s", r.step.slew_fall_v_s)}, overshoots ${(r.step.overshoot * 100).toFixed(1)}%, settles to 1% in ${eng(r.step.settle_s, "s")}.</p><div class="plot" id="step-plot"></div></section>` : ""}
+      ${r.history.length > 1 ? `<section class="block"><h2>Search progress (${aim.label.toLowerCase()}, ${aim.unit})</h2><p class="lead">Each dot is a new best design. ${r.robust ? "The number rises when the search starts checking every corner." : ""}</p><div class="plot" id="progress"></div></section>` : ""}
+      ${(r.sweep && r.sweep.length > 1) || canSweep ? `<section class="block"><h2>What bandwidth costs (µW)</h2><p class="lead">Lowest power found at each bandwidth target, with the other targets held. Typical corner shown.</p>${r.sweep && r.sweep.length > 1 ? `<div class="plot" id="sweep"></div>` : r.sweeping ? `<p class="lead">Tracing. Points appear as they are solved.</p>` : `<button class="quiet" type="button" id="doSweep">Trace power against bandwidth</button>`}${r.sweeping ? `<div class="row"><button class="quiet" type="button" id="stopSweep">Stop tracing</button></div>` : ""}</section>` : ""}
+      ${deviceTable(d)}
+    </div>
+    ${fin ? cornerTable(r) : ""}`;
+  charts(d);
+  open.forEach(id => { const x = $(id); if (x) x.querySelector("details").open = true; });
+  if ($("getNet")) {
+    $("getNet").onclick = () => save(`${r.problem.topology}.sp`, r.netlist, "text/plain");
+    $("getRun").onclick = () => save(`${r.problem.topology}-run.json`, JSON.stringify(r), "application/json");
+  }
+  if ($("doSweep")) $("doSweep").onclick = startSweep;
+  if ($("stopSweep")) $("stopSweep").onclick = () => api(`/api/jobs/${r.job}/cancel`, {}).catch(err => say(err.message, true));
+}
+function save(name, text, type) {
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+function tabs() {
+  $("runs").innerHTML = state.runs.map((r, i) => `<button type="button" aria-pressed="${i === state.at}" data-i="${i}">${esc(r.problem.title)}${r.problem.specs.gbw_hz ? ", " + show("gbw_hz", r.problem.specs.gbw_hz) : ""}</button>`).join("");
+  $("runs").querySelectorAll("button").forEach(b => b.onclick = () => select(+b.dataset.i));
+}
+function select(i) {
+  stopPlay(); state.at = i; state.i = Math.max(0, run().history.length - 1);
+  tabs(); fill(run().problem, run()); render();
+}
+
+/* replay */
+function stopPlay() { clearInterval(state.playing); state.playing = null; $("play").textContent = "Replay search"; }
+$("play").onclick = () => {
+  if (state.playing) return stopPlay();
+  if (state.i >= run().history.length - 1) state.i = 0;
+  $("play").textContent = "Pause"; render();
+  state.playing = setInterval(() => { if (state.i >= run().history.length - 1) return stopPlay(); state.i++; render(); }, 170);
+};
+$("scrub").oninput = e => { stopPlay(); state.i = +e.target.value; render(); };
+
+/* form */
+const F = $("form").elements;
+$("specs").innerHTML = Object.entries(M).map(([k, m]) => `<label class="field"><span>${m.dir === "max" ? "Max " + m.label.toLowerCase() : m.label.replace("Unity-gain b", "B")}</span><span class="box"><input name="${k}" inputmode="decimal" autocomplete="off"${m.dir === "max" ? ' placeholder="none"' : ""}><span>${m.unit}</span></span></label>`).join("");
+$("objective").innerHTML = Object.entries(AIMS).map(([k, v]) => `<option value="${k}">${v}</option>`).join("");
+const plain = v => String(+v.toPrecision(6));
+function fill(p, r) {
+  F.topology.value = p.topology;
+  for (const k in M) F[k].value = p.specs[k] != null ? plain(p.specs[k] * M[k].k) : "";
+  F.cl.value = plain(p.cl * 1e12); F.vdd.value = p.vdd; F.objective.value = p.objective || "power_w";
+  if (r) { F.robust.checked = r.robust; if (r.effort) F.effort.value = r.effort; }
+}
+function say(text, bad) { $("note").textContent = text; $("note").classList.toggle("problem", !!bad); }
+function readForm() {
+  const body = { topology: F.topology.value, specs: {}, objective: F.objective.value, effort: F.effort.value, robust: F.robust.checked };
+  const read = (name, label, k) => {
+    const v = Number(F[name].value.trim().replace(",", "."));
+    if (!(v > 0) || !isFinite(v)) { F[name].focus(); throw new Error(`${label} needs a number above zero.`); }
+    return v / k;
+  };
+  for (const k in M) if (F[k].value.trim()) body.specs[k] = read(k, M[k].label, M[k].k);
+  body.cl = read("cl", "Load", 1e12); body.vdd = read("vdd", "Supply", 1);
+  return body;
+}
+
+/* live mode */
+async function api(path, body) {
+  let res;
+  try { res = await fetch(path, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : undefined); }
+  catch { throw new Error("Lost contact with the local server. Check that circuit-sizer ui is still running."); }
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error);
+  return data;
+}
+const busy = on => { $("go").textContent = on ? "Stop" : "Size this amplifier"; $("go").classList.toggle("stop", on); $("fields").disabled = on; };
+$("form").onsubmit = async e => {
+  e.preventDefault();
+  if (state.job) { say("Stopping."); return api(`/api/jobs/${state.job}/cancel`, {}).catch(err => say(err.message, true)); }
+  let body;
+  try { body = readForm(); } catch (err) { return say(err.message, true); }
+  try {
+    const { id } = await api("/api/jobs", body);
+    state.job = id;
+    stopPlay();
+    const live = { live: true, job: id, history: [], robust: body.robust, effort: body.effort, problem: { ...body, title: state.info.topologies[body.topology].title } };
+    state.runs.push(live); select(state.runs.length - 1);
+    busy(true); say("");
+    await follow(live);
+  } catch (err) { say(err.message, true); }
+  state.job = null; busy(false);
+};
+async function follow(live) {
+  for (;;) {
+    const s = await api(`/api/jobs/${live.job}?from=${live.history.length}`);
+    const watching = run() === live, tail = state.i >= live.history.length - 1;
+    live.history.push(...s.history); live.simulations = s.simulations;
+    if (s.state === "done") {
+      Object.assign(live, s.result, { live: false });
+      if (watching) state.i = live.history.length - 1;
+      tabs(); if (watching) render();
+      return;
+    }
+    if (s.state !== "running") {
+      const at = state.runs.indexOf(live); state.runs.splice(at, 1);
+      if (state.runs.length) select(Math.max(0, Math.min(state.at, state.runs.length - 1))); else { tabs(); render(); }
+      if (s.state === "failed") throw new Error(s.error);
+      return say("Stopped. Nothing was saved.");
+    }
+    if (watching) { if (tail) state.i = Math.max(0, live.history.length - 1); if (s.history.length) render(); else headline(); }
+    await new Promise(r => setTimeout(r, 400));
+  }
+}
+async function startSweep() {
+  const r = run(); r.sweeping = true; render();
+  try {
+    await api(`/api/jobs/${r.job}/sweep`, {});
+    for (;;) {
+      await new Promise(ok => setTimeout(ok, 700));
+      const s = await api(`/api/jobs/${r.job}?from=1000000`);
+      const grew = s.sweep.length !== (r.sweep || []).length; r.sweep = s.sweep;
+      if (s.sweep_state === "cancelled") break;
+      if (s.sweep_state === "failed") throw new Error(s.error);
+      if (s.sweep_state === "done") break;
+      if (grew && run() === r) render();
+    }
+  } catch (err) { say(err.message, true); }
+  r.sweeping = false; if (run() === r) render();
+}
+
+/* theme and start */
+const dark = () => document.documentElement.dataset.theme ? document.documentElement.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+const themeLabel = () => { $("theme").textContent = dark() ? "Light theme" : "Dark theme"; };
+$("theme").onclick = () => { document.documentElement.dataset.theme = dark() ? "light" : "dark"; themeLabel(); };
+let resizing; addEventListener("resize", () => { clearTimeout(resizing); resizing = setTimeout(() => run() && run().history.length && charts(design()), 120); });
+addEventListener("scroll", hideTip, { passive: true });
+
+(async () => {
+  themeLabel();
+  const titles = {}; state.runs.forEach(r => { titles[r.problem.topology] = r.problem.title; });
+  if (location.protocol.startsWith("http") && !state.runs.length) {
+    try { state.info = await api("/api/info"); } catch (err) { say(err.message, true); }
+  }
+  if (state.info) {
+    $("shell").classList.add("live");
+    for (const k in state.info.topologies) titles[k] = state.info.topologies[k].title;
+    if (!state.info.ngspice) say("ngspice is not installed. Run ./scripts/setup.sh, then reload.", true);
+  }
+  $("topology").innerHTML = Object.entries(titles).map(([k, t]) => `<option value="${esc(k)}">${esc(t)}</option>`).join("");
+  $("topology").onchange = () => { const t = state.info && state.info.topologies[F.topology.value]; if (t) fill({ topology: F.topology.value, specs: t.specs, cl: t.cl, vdd: 1.8, objective: F.objective.value }); };
+  if (state.info) { $("topology").onchange(); F.effort.value = "quick"; }
+  else if (state.runs.length) {
+    $("fields").disabled = true; $("go").hidden = true;
+    $("note").innerHTML = "These are saved runs. To size your own, install Circuit Sizer and run <code>circuit-sizer ui</code>.";
+  }
+  if (state.runs.length) select(0); else render();
+})();
+</script>
+</body>
+</html>

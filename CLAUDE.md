@@ -40,5 +40,8 @@ python scripts/build_demo.py            # regenerate docs/index.html (slow, ~min
 - Runtime dependencies are numpy and scipy only. The UI must work offline.
 - A new topology needs: netlist, variables, hand calculation, schematic layout in the UI, and a
   test that sizes it.
+- Decks share one ngspice process, because startup costs more than a simulation. Keep
+  `set num_threads=1` in the driver: ngspice's OpenMP threads made parallel runs 40x slower.
+- Slew rate is measured from the transient. Tail current over Cc reads high.
 - ngspice quirks: SI suffix `m` is milli and `meg` is mega; `v(out)` in AC is complex; a failed
   operating point still exits 0, so check for missing output, not the exit code.

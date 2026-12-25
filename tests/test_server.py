@@ -75,3 +75,12 @@ def test_run_conflict_cancel_and_finish(base):
     assert done["state"] == "done" and done["result"]["feasible"] and done["history"]
     tail = json.loads(call(f"{base}/api/jobs/{second}?from={len(done['history']) - 1}")[1])
     assert len(tail["history"]) == 1
+    # a sweep blocks new runs, so it has to be stoppable, and restartable afterwards
+    url = f"{base}/api/jobs/{second}"
+    assert call(url + "/sweep", {})[0] == 202
+    assert call(base + "/api/jobs", ota)[0] == 409
+    call(url + "/cancel", {})
+    assert wait(url, lambda s: s["sweep_state"] != "running")["sweep_state"] == "cancelled"
+    assert call(url + "/sweep", {})[0] == 202
+    call(url + "/cancel", {})
+    wait(url, lambda s: s["sweep_state"] != "running")

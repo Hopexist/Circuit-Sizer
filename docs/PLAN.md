@@ -9,7 +9,7 @@ bandwidth, phase margin and power, adjust, repeat.
 
 | Question | Choice | Why |
 |---|---|---|
-| Simulator interface | One `ngspice -b` process per candidate | About 10 ms each, crash-isolated, no shared-library binding |
+| Simulator interface | Batches of decks per `ngspice -b` process | A few ms per candidate; a crash only costs a re-run of its batch |
 | Device model | BSIM3v3, generic 180 nm-class | Level 1 has no weak inversion, so an optimizer "wins" by growing W forever. BSIM3 caps gm/Id near 26 /V |
 | Open-loop testbench | DC feedback through 1 GH, AC-grounded through 1 GF | Finds the operating point itself, leaves the AC loop open |
 | Global search | Differential evolution, log-scaled variables | No gradients, tolerates failed bias points, batches well |
@@ -20,7 +20,7 @@ bandwidth, phase margin and power, adjust, repeat.
 | Slew rate | Measured on both edges of a follower step, for every candidate | Tail current over Cc read 14% high on the falling edge |
 | UI | One HTML file, stdlib server | Works offline; the same file is the static demo |
 
-## Phases
+## Phases (all done)
 
 1. Models and testbench, checked against textbook behaviour
 2. Engine: spec, topologies, simulator, optimizer
@@ -32,6 +32,7 @@ bandwidth, phase margin and power, adjust, repeat.
 
 Ordered by value. `docs/OVERNIGHT.md` works through this list.
 
+0. Quick effort varies by about 20% in power between seeds; tighten it without more simulations
 1. Input-referred noise (`.noise`) as a metric and a spec
 2. Monte Carlo mismatch (Pelgrom) on offset and gain, with yield
 3. Folded-cascode OTA topology
