@@ -1,6 +1,6 @@
 """Size the example amplifiers and bake them into docs/index.html (the static demo).
 
-    python scripts/build_demo.py            # simulate, then build (about 3 minutes)
+    python scripts/build_demo.py            # simulate, then build (several minutes)
     python scripts/build_demo.py --page     # rebuild the page from docs/runs/*.json
 """
 
@@ -19,6 +19,7 @@ EXAMPLES = {
     "miller-20mhz": ("miller", {}, 2e-12),
     "miller-sensor": ("miller", {"gain_db": 75, "gbw_hz": 1e6, "pm_deg": 60, "slew_v_s": 0.5e6}, 5e-12),
     "ota-50mhz": ("ota", {}, 1e-12),
+    "folded-50mhz": ("folded", {}, 1e-12),
 }
 
 

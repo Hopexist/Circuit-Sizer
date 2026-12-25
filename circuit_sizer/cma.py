@@ -1,7 +1,7 @@
 """Covariance matrix adaptation (CMA-ES), after Hansen's tutorial, arXiv:1604.00772.
 
-Learns which sizes have to move together, uses only the ranking of candidates (so the
-jump in cost at the edge of the feasible region is harmless), and evaluates in batches.
+Learns which sizes have to move together, uses only the ranking of candidates, so the scale
+of the cost does not matter, and evaluates in batches.
 """
 
 from __future__ import annotations

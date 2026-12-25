@@ -9,6 +9,7 @@ import numpy as np
 import pytest
 
 from circuit_sizer.cli import eng, main
+from circuit_sizer.cma import cma_es
 from circuit_sizer.mismatch import A_MU, monte_carlo
 from circuit_sizer.optimizer import Sizer, sweep
 from circuit_sizer.process import PROCESSES, convert, drop_mismatch, resolve
@@ -288,6 +289,22 @@ def test_sensitivity_matches_known_scaling():
 
 
 # ---- optimizer
+
+
+def test_cma_es_solves_a_tilted_valley():
+    """1000:1 conditioning along rotated axes, where a search that ignores direction crawls."""
+    rotation = np.linalg.qr(np.random.default_rng(0).standard_normal((8, 8)))[0]
+    target, scales = np.full(8, 0.6), np.logspace(0, 3, 8)
+    seen = []
+
+    def cost(points):
+        costs = [float(((rotation @ (p - target)) ** 2) @ scales) for p in points]
+        assert all((p >= 0).all() and (p <= 1).all() for p in points)
+        seen.extend(costs)
+        return np.array(costs)
+
+    cma_es(cost, np.full(8, 0.3), 0.1, 4000, 14, np.random.default_rng(1))
+    assert min(seen) < 1e-6 * seen[0]
 
 
 @pytest.mark.parametrize("key", TOPOLOGIES)

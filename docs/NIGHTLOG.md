@@ -63,3 +63,11 @@
   SkyWater's threshold term.
 - **Also fixed:** downloaded netlists now contain the models. Before, they pointed at a path on the
   machine that made them, so they could not be run elsewhere.
+
+## Final pass: accessibility and clean clone
+
+- **Accessibility:** axe-core found three kinds of problem (tables that could not be scrolled by keyboard,
+  unnamed header cells, a form without a landmark). All fixed; it now reports none in light or dark.
+- **Clean clone:** the README steps work from a fresh clone. ngspice was already installed, so its
+  installation was not exercised there.
+- **Dead code:** vulture found nothing to remove.
