@@ -85,7 +85,12 @@ fieldset:disabled .box, fieldset:disabled select { background: none; border-colo
 .beside { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); gap: 0 40px; }
 
 .stage { background: var(--canvas); border-radius: 10px; overflow: hidden; display: grid; grid-template-columns: minmax(0, 1fr) 344px; }
-.board { min-width: 0; display: flex; flex-direction: column; }
+/* the drawing board stays dark in both themes, so the layer colours always read the same */
+.board { min-width: 0; display: flex; flex-direction: column; background: var(--canvas); color: var(--ink);
+  --canvas: #0f3230; --dot: #2b504c; --ink: #eaf4f0; --ink-2: #a9c5be; --line: #28504c; --axis: #5b827b;
+  --poly: #ff7a80; --ndiff: #62cf94; --pdiff: #eab654; --pick: #235450; --action: #bfe3da; --focus: #8cc0ff; }
+.readout { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 20px; min-height: 48px; padding: 10px 18px; border-top: 1px solid var(--line); color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.readout b { color: var(--ink); font-weight: 600; }
 .board .draw { flex: 1; display: flex; align-items: center; }
 
 /* margins: every target on one shared scale, target in the middle */
@@ -115,6 +120,15 @@ fieldset:disabled .box, fieldset:disabled select { background: none; border-colo
 .tabs button:hover { color: var(--ink); }
 .tabs button[aria-selected="true"] { color: var(--ink); font-weight: 600; border-bottom-color: var(--action); }
 .tabs button:focus-visible { outline-offset: -3px; }
+.scaled { background: #0f3230; color: #eaf4f0; border-radius: 8px; padding: 14px 18px 16px; margin-top: 14px; }
+.scaled h3 { font-size: 17px; font-weight: 600; margin: 0 0 12px; } .scaled h3 span { font-weight: 400; color: #a9c5be; }
+.scaled .sets { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 460px), 1fr)); gap: 24px 40px; }
+.parts { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px 20px; }
+.parts figure { display: grid; gap: 4px; justify-items: center; }
+.parts figcaption { font-size: 14px; color: #a9c5be; }
+.parts svg { display: block; }
+.ruler { display: flex; align-items: center; gap: 8px; margin-top: 14px; font-size: 14px; color: #a9c5be; }
+.ruler i { border: 1px solid #a9c5be; border-top: 0; height: 6px; }
 .own { margin-top: 44px; padding-top: 20px; border-top: 1px solid var(--axis); display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 14px 32px; align-items: start; }
 .own h2 { font-size: 22px; font-weight: 600; } .own p { color: var(--ink-2); max-width: 60ch; }
 .own pre { margin: 0; padding: 14px 16px; background: var(--surface); border-radius: 8px; overflow-x: auto; font-size: 15px; line-height: 1.6; }
@@ -125,12 +139,13 @@ fieldset:disabled .box, fieldset:disabled select { background: none; border-colo
 .node { fill: var(--ink); }
 .gate { stroke: var(--poly); stroke-linecap: butt; fill: none; }
 .nch { stroke: var(--ndiff); } .pch { stroke: var(--pdiff); }
+.dev:focus-visible .halo { stroke: var(--focus); stroke-width: 3; }
 .nchf { fill: var(--ndiff); } .pchf { fill: var(--pdiff); }
 .draw text { fill: var(--ink); font-size: 15px; paint-order: stroke; stroke: var(--canvas); stroke-width: 5px; stroke-linejoin: round; }
 .draw .nm { font-weight: 600; } .draw .dim { fill: var(--ink-2); }
-.dev { cursor: default; outline: 0; }
+.dev { cursor: pointer; outline: 0; -webkit-tap-highlight-color: transparent; }
 .dev .halo { fill: transparent; }
-.dev:hover .halo, .dev:focus-visible .halo, .dev.on .halo { fill: var(--pick); }
+.dev:hover .halo, .dev[aria-pressed="true"] .halo, .dev.on .halo { fill: var(--pick); }
 tr[data-row]:hover td { background: var(--pick); }
 .replay { display: flex; align-items: center; gap: 14px; padding: 12px 18px 14px; border-top: 1px solid var(--line); }
 .replay input { flex: 1; min-width: 80px; accent-color: var(--action); height: 24px; }
@@ -188,6 +203,13 @@ footer { color: var(--ink-2); font-size: 15px; margin-top: 40px; max-width: 80ch
   .tabs button { padding: 10px 5px; font-size: 17px; }
   th, td { padding: 8px 7px; font-size: 16px; }
   .block > .scroll th:first-child, .block > .scroll td:first-child { position: sticky; left: 0; background: var(--page); padding-right: 12px; white-space: normal; }
+  .draw svg, .draw svg.wide { min-width: 0; }
+  .draw .dim { display: none; }
+  .draw .nm { font-size: 28px; }
+  .draw .wide .nm { font-size: 38px; }
+  .draw .wire { stroke-width: 2.6; }
+  .draw .wide .wire { stroke-width: 3.4; }
+  .readout { padding: 10px 16px; min-height: 76px; align-content: start; }
   .replay { flex-wrap: wrap; padding: 12px 16px 14px; }
   .replay output { min-width: 0; width: 100%; text-align: left; }
 }
@@ -228,6 +250,7 @@ footer { color: var(--ink-2); font-size: 15px; margin-top: 40px; max-width: 80ch
     <div class="stage" id="stage">
       <div class="board">
         <div class="draw" id="draw"></div>
+        <p class="readout" id="readout" role="status"></p>
         <div class="replay" id="replay">
           <button class="quiet" id="play" type="button">Replay search</button>
           <input type="range" id="scrub" min="0" value="0" aria-label="Step through the search">
@@ -299,7 +322,7 @@ const um = v => (v * 1e6).toFixed(2);
 const meets = (key, v, target) => M[key].dir === "min" ? v >= target : v <= target;
 
 /* ---------- state ---------- */
-const state = { info: null, runs: JSON.parse($("baked").textContent), at: 0, i: 0, tab: "performance", job: null, playing: null };
+const state = { info: null, runs: JSON.parse($("baked").textContent), at: 0, i: 0, tab: "performance", dev: null, job: null, playing: null };
 const run = () => state.runs[state.at];
 const entry = () => run().history[state.i];
 const isFinal = () => !run().live && state.i === run().history.length - 1;
@@ -327,7 +350,7 @@ const hideTip = () => { tip.hidden = true; };
 /* x, y is the channel centre; side is where the gate sits: -1 left, +1 right */
 const LAYOUT = {
   miller: {
-    box: [30, 6, 930, 508],
+    box: [8, 6, 952, 508],
     at: { M8: [120, 410, 1], M5: [360, 410, -1], M1: [260, 290, -1], M2: [460, 290, 1], M3: [260, 130, 1], M4: [460, 130, -1], M6: [780, 130, -1], M7: [780, 410, -1] },
     wires: ["M80 40H780", "M80 480H900", "M120 40V94M260 40V94M460 40V94M780 40V94", "M120 126V374", "M120 345H170V410", "M156 410H324",
       "M120 446V480M360 446V480M780 446V480", "M220 410V462H680V410H744", "M260 326V345H460V326M360 345V374", "M260 166V254M460 166V254",
@@ -338,7 +361,7 @@ const LAYOUT = {
     text: [["in−", 182, 295, "end"], ["in+", 538, 295, "start"], ["out", 908, 262, "end"]],
   },
   ota: {
-    box: [30, 6, 740, 508],
+    box: [8, 6, 762, 508],
     at: { M8: [120, 410, 1], M5: [360, 410, -1], M1: [260, 290, -1], M2: [460, 290, 1], M3: [260, 130, 1], M4: [460, 130, -1] },
     wires: ["M80 40H460", "M80 480H660", "M120 40V94M260 40V94M460 40V94", "M120 126V374", "M120 345H170V410", "M156 410H324",
       "M120 446V480M360 446V480", "M260 326V345H460V326M360 345V374", "M260 166V254M460 166V254", "M296 130H424", "M260 210H345V130",
@@ -349,7 +372,7 @@ const LAYOUT = {
   },
 };
 LAYOUT.folded = {
-    box: [5, 6, 1375, 580], wide: true, ground: 560,
+    box: [-18, 6, 1398, 580], wide: true, ground: 560,
     at: { M12: [100, 470, 1], M13: [230, 470, -1], M14: [230, 110, 1], M16: [410, 110, -1], M15: [410, 470, 1], M17: [590, 110, 1], M18: [590, 470, -1],
       M1: [690, 290, -1], M2: [870, 290, 1], M5: [780, 470, -1], M3: [1045, 110, 1], M4: [1205, 110, -1], M6: [1045, 255, 1], M7: [1205, 255, -1],
       M8: [1045, 370, 1], M9: [1205, 370, -1], M10: [1045, 470, 1], M11: [1205, 470, -1] },
@@ -378,8 +401,8 @@ function mos(d, [x, y, side], op) {
   const ay = y + src * lead, tipX = p ? ch - side * thick / 2 : x, back = p ? tipX - side * 8 : tipX + side * 8;
   const lx = x - side * 12, anchor = side > 0 ? "end" : "start";
   const kind = d.kind === "pch" ? "pch" : "nch";
-  const about = `${d.name}, ${d.role}, W ${um(d.w)} µm, L ${um(d.l)} µm`;
-  return `<g class="dev" tabindex="0" role="img" aria-label="${esc(about)}" data-dev="${esc(d.name)}">
+  const about = `${d.name} ${um(d.w)} / ${um(d.l)}, ${d.role.toLowerCase()}, width over length in µm`;
+  return `<g class="dev" tabindex="0" role="button" aria-pressed="false" aria-label="${esc(about)}" data-dev="${esc(d.name)}">
     <rect class="halo" x="${x - 42}" y="${y - 38}" width="84" height="76" rx="8"/>
     <path class="wire" d="M${x} ${y - 36}V${y - lead}H${ch}M${x} ${y + 36}V${y + lead}H${ch}M${gate} ${y}H${x + side * 36}"/>
     <path class="${kind}" stroke-width="${thick}" d="M${ch} ${y - half}V${y + half}"/>
@@ -408,14 +431,28 @@ function drawSchematic(d) {
   g += L.text.map(([t, x, y, a]) => `<text class="nm" x="${x}" y="${y}" text-anchor="${a}">${t}</text>`).join("");
   g += `<text class="nm" x="74" y="45" text-anchor="end">${num(r.problem.vdd)} V</text><text class="nm" x="74" y="${(L.ground || 480) + 5}" text-anchor="end">0 V</text>`;
   g += d.devices.map(dev => L.at[dev.name] ? mos(dev, L.at[dev.name]) : "").join("");
+  const held = $("draw").contains(document.activeElement) && document.activeElement.dataset.dev;
   $("draw").innerHTML = `<svg viewBox="${L.box.join(" ")}" class="${L.wide ? "wide" : ""}" role="group" aria-label="${esc(r.problem.title)} schematic. Symbol height follows W and thickness follows L, on a log scale.">${g}</svg>`;
   $("draw").querySelectorAll(".dev").forEach(el => {
-    const dev = d.devices.find(q => q.name === el.dataset.dev), op = d.nominal && d.nominal.op[dev.name];
-    const text = `<b>${esc(dev.name)}</b> ${esc(dev.role)}` + (op ? `<br>${eng(op.id, "A")}, gm ${eng(op.gm, "S")}<br>gm/Id ${num(op.gm / op.id)} per volt<br>${Math.round((op.vds - op.vdsat) * 1000)} mV beyond saturation` : "");
-    const pop = () => { const b = el.querySelector(".halo").getBoundingClientRect(); showTip(text, b.right - 14, b.top + 10); mark(dev.name); };
-    el.addEventListener("pointerenter", pop); el.addEventListener("focus", pop);
-    el.addEventListener("pointerleave", () => { hideTip(); mark(); }); el.addEventListener("blur", () => { hideTip(); mark(); });
+    const name = el.dataset.dev;
+    el.addEventListener("pointerenter", e => { if (e.pointerType === "mouse") { readout(d, name); mark(name); } });
+    el.addEventListener("pointerleave", e => { if (e.pointerType === "mouse") { readout(d, state.dev); mark(); } });
+    el.addEventListener("click", () => pick(d, state.dev === name ? null : name));
+    el.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(d, state.dev === name ? null : name); } });
   });
+  if (held) { const el = $("draw").querySelector(`[data-dev="${held}"]`); if (el) el.focus({ preventScroll: true }); }
+  pick(d, d.devices.some(q => q.name === state.dev) ? state.dev : null);
+}
+/* one line under the drawing: the transistor under the pointer, or the one picked by click, tap or key */
+function readout(d, name) {
+  const q = d.devices.find(x => x.name === name), op = q && d.nominal && d.nominal.op[name];
+  const text = !q ? "Pick a transistor to see its size and bias."
+    : `<b>${esc(q.name)} ${esc(q.role.toLowerCase())}</b><span>W ${um(q.w)} µm</span><span>L ${um(q.l)} µm</span>` + (op ? `<span>${eng(op.id, "A")}</span><span>gm ${eng(op.gm, "S")}</span><span>gm/Id ${(op.gm / op.id).toFixed(1)} /V</span><span>${Math.round((op.vds - op.vdsat) * 1000)} mV headroom</span>` : "");
+  if (state.said !== text) $("readout").innerHTML = state.said = text; /* a repeat would be read aloud again */
+}
+function pick(d, name) {
+  state.dev = name; readout(d, name);
+  $("draw").querySelectorAll(".dev").forEach(el => el.setAttribute("aria-pressed", el.dataset.dev === name));
 }
 const mark = name => document.querySelectorAll("[data-row]").forEach(r => { r.style.background = r.dataset.row === name ? "var(--pick)" : ""; });
 
@@ -595,6 +632,20 @@ function deviceTable(d) {
     ${d.devices.map(q => { const op = d.nominal && d.nominal.op[q.name]; return `<tr data-row="${esc(q.name)}"><td>${esc(q.name)} ${esc(q.role.toLowerCase())}</td><td>${um(q.w)} µm</td><td>${um(q.l)} µm</td><td>${op ? eng(op.id, "A") : "–"}</td><td>${op ? (op.gm / op.id).toFixed(1) + " /V" : "–"}</td><td>${op ? inversion(op.gm / op.id) : "–"}</td><td>${op ? Math.round((op.vds - op.vdsat) * 1000) + " mV" : "–"}</td></tr>`; }).join("")}
   </table></div>${isFinal() ? `<div class="row"><button class="quiet" type="button" id="getNet">Download netlist</button><button class="quiet" type="button" id="getRun">Download run</button></div>` : ""}</section>`;
 }
+/* top view of each transistor at one scale. Wide devices are folded into fingers, as they are when laid out */
+const PX = 16, FINGER = 10, SD = 0.5; /* pixels per µm; longest finger and source/drain length in µm */
+function footprint(q) {
+  const w = q.w * 1e6, l = q.l * 1e6, n = Math.ceil(w / FINGER - 1e-9), tall = w / n, over = 0.35;
+  const wide = n * l + (n + 1) * SD, H = (tall + 2 * over) * PX, W = wide * PX, cls = q.kind === "pch" ? "pdiff" : "ndiff";
+  const gates = Array.from({ length: n }, (_, i) => `<rect x="${(SD + i * (l + SD)) * PX}" y="0" width="${l * PX}" height="${H}" fill="#ff7a80"/>`).join("");
+  return `<figure><svg width="${W.toFixed(1)}" height="${H.toFixed(1)}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(q.name)}, ${um(q.w)} by ${um(q.l)} µm${n > 1 ? `, ${n} fingers` : ""}"><rect y="${over * PX}" width="${W}" height="${tall * PX}" fill="${cls === "pdiff" ? "#eab654" : "#62cf94"}"/>${gates}</svg><figcaption>${esc(q.name)}</figcaption></figure>`;
+}
+function scaleDrawing(r, d) {
+  const gate = a => num(a.reduce((t, q) => t + q.w * q.l, 0) * 1e12) + " µm² of gate";
+  const row = (name, a) => `<div><h3>${name} <span>${gate(a)}</span></h3><div class="parts">${a.map(footprint).join("")}</div></div>`;
+  return `<section class="block"><h2>Drawn to scale</h2><p class="lead">Every transistor from above: gate in red, n-type silicon in green, p-type in amber. Devices wider than ${FINGER} µm are folded into equal fingers. Resistors and capacitors are left out.</p>
+    <div class="scaled"><div class="sets">${row(isFinal() ? "Sized" : "This step", d.devices)}${r.hand && r.hand.devices ? row("Hand calculation", r.hand.devices) : ""}</div><p class="ruler"><i style="width:${5 * PX}px"></i>5 µm</p></div></section>`;
+}
 const AX = {
   freq: { log: true, label: "Frequency", fmt: v => eng(v, "Hz"), tip: v => eng(v, "Hz") },
   sims: { label: "Circuits simulated", fmt: v => num(v), tip: v => num(v, 9) + " simulated", min: 0 },
@@ -683,7 +734,7 @@ function render() {
     robustness: () => !fin ? later : `<div class="beside">${cornerTable(r)}
       ${fin && r.mismatch ? `<section class="block"><h2>Mismatch</h2><p class="lead">${r.mismatch.samples} copies with random device differences, at the typical corner. ${r.mismatch.passed === r.mismatch.samples ? "All meet" : r.mismatch.passed + " meet"} every target. Offset spreads by ${eng(r.mismatch.offset_sigma_v, "V")} (one sigma), and 95% reject common-mode signals by at least ${r.mismatch.cmrr_p5_db.toFixed(0)} dB.</p><div class="plot" id="offset"></div></section>` : ""}
     </div>`,
-    transistors: () => deviceTable(d) + (fin && r.sensitivity ? sensitivityTable(r) : ""),
+    transistors: () => deviceTable(d) + scaleDrawing(r, d) + (fin && r.sensitivity ? sensitivityTable(r) : ""),
     search: () => `<div class="duo">
       ${r.history.length > 1 ? `<section class="block"><h2>Search progress (${aim.label.toLowerCase()}, ${aim.unit})</h2><p class="lead">Each dot is a new best design. ${r.robust ? "The number rises when the search starts checking every corner." : ""}</p><div class="plot" id="progress"></div></section>` : ""}
       ${(r.sweep && r.sweep.length > 1) || canSweep ? `<section class="block"><h2>What bandwidth costs (µW)</h2><p class="lead">Lowest power found at each bandwidth target, with the other targets held. Typical corner shown.</p><div>${r.sweep && r.sweep.length > 1 ? `<div class="plot" id="sweep"></div>` : r.sweeping ? `<p class="lead">Tracing. Points appear as they are solved.</p>` : `<button class="quiet" type="button" id="doSweep">Trace power against bandwidth</button>`}${r.sweeping ? `<div class="row"><button class="quiet" type="button" id="stopSweep">Stop tracing</button></div>` : ""}</div></section>` : ""}
@@ -830,7 +881,9 @@ async function startSweep() {
 /* theme and start */
 const dark = () => document.documentElement.dataset.theme ? document.documentElement.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
 const themeLabel = () => { $("theme").textContent = dark() ? "Light theme" : "Dark theme"; };
-$("theme").onclick = () => { document.documentElement.dataset.theme = dark() ? "light" : "dark"; themeLabel(); };
+const keep = { get: () => { try { return localStorage.getItem("theme"); } catch { return null; } }, set: v => { try { localStorage.setItem("theme", v); } catch { /* private window */ } } };
+if (["light", "dark"].includes(keep.get())) document.documentElement.dataset.theme = keep.get();
+$("theme").onclick = () => { document.documentElement.dataset.theme = dark() ? "light" : "dark"; keep.set(document.documentElement.dataset.theme); themeLabel(); };
 let resizing; addEventListener("resize", () => { clearTimeout(resizing); resizing = setTimeout(() => run() && run().history.length && charts(design()), 120); });
 addEventListener("scroll", hideTip, { passive: true });
 
