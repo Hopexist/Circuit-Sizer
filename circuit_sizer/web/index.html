@@ -438,7 +438,7 @@ function drawMargins(d) {
   $("margins").innerHTML = `<h2>Distance from target</h2>
     <p class="legend"><span><i class="mk sized"></i>${fin ? "Sized" : "This step"}</span>${fin && r.corners ? `<span><i class="mk worst"></i>Worst corner</span>` : ""}${h ? `<span><i class="mk hand"></i>Hand calculation</span>` : ""}</p>
     <ul>${keys.map(row).join("")}</ul>
-    ${keys.length ? `<div class="scale" aria-hidden="true"><span>50% short</span><span>target</span><span>50% spare</span></div>` : ""}
+    ${keys.length ? `<div class="scale" aria-hidden="true"><span>50%+ short</span><span>target</span><span>50%+ spare</span></div>` : ""}
     <div class="facts">${specs.power_w == null ? `<p><span>Power</span><b>${show("power_w", d.nominal && d.nominal.power_w)}</b></p>` : ""}
       ${mc ? `<p><span>Pass with random mismatch</span><b>${mc.passed} of ${mc.samples}</b></p>` : ""}</div>`;
   $("margins").querySelectorAll("[data-spec]").forEach(el => {
