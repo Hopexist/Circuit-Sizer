@@ -4,6 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Circuit Sizer</title>
+<meta name="description" content="Sizes CMOS amplifiers by simulating thousands of candidates in ngspice, then checks them hot, cold, fast and slow.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2312403f'/%3E%3Cpath d='M9 6v20' stroke='%23f0616c' stroke-width='3'/%3E%3Cpath d='M15 6v20' stroke='%2354b881' stroke-width='5'/%3E%3Cpath d='M17 9h9M17 23h9' stroke='%23fff' stroke-width='2.5'/%3E%3C/svg%3E">
 <style>
 @font-face { font-family: "Barlow SC"; font-weight: 400; src: url(barlow-400.woff2) format("woff2"); font-display: swap; }
 @font-face { font-family: "Barlow SC"; font-weight: 600; src: url(barlow-600.woff2) format("woff2"); font-display: swap; }
@@ -42,18 +44,20 @@ h1, h2, p, figure { margin: 0; }
 button, input, select { font: inherit; color: inherit; }
 :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 
-.top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 28px; padding: 14px 24px; }
+.top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 24px; padding: 14px 24px; max-width: 1560px; margin: 0 auto; }
 .brand { font-weight: 600; font-size: 22px; }
 .runs { display: flex; flex-wrap: wrap; gap: 4px; flex: 1; }
+.top a { color: var(--ink); text-underline-offset: 3px; }
 .runs button { border: 0; background: none; padding: 7px 12px; border-radius: 6px; cursor: pointer; color: var(--ink-2); }
 .runs button:hover { color: var(--ink); }
 .runs button[aria-pressed="true"] { background: var(--pick); color: var(--ink); font-weight: 600; }
 .quiet { border: 1px solid var(--axis); background: none; border-radius: 6px; padding: 6px 12px; cursor: pointer; }
 .quiet:hover { border-color: var(--ink-2); }
 
-.shell { display: grid; grid-template-columns: 264px minmax(0, 1fr); gap: 0 32px; padding: 8px 24px 48px; max-width: 1560px; margin: 0 auto; }
+.shell { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0 32px; padding: 8px 24px 48px; max-width: 1560px; margin: 0 auto; }
+.shell.live { grid-template-columns: 248px minmax(0, 1fr); }
 form fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
-.side { position: sticky; top: 16px; align-self: start; }
+.side { align-self: start; }
 .side h2 { font-size: 20px; margin-bottom: 10px; }
 .field { display: grid; grid-template-columns: 1fr 116px; align-items: center; gap: 10px; margin-bottom: 8px; }
 .field.wide { grid-template-columns: 1fr; gap: 3px; }
@@ -76,9 +80,44 @@ fieldset:disabled .box, fieldset:disabled select { background: none; border-colo
 
 .verdict { margin-bottom: 18px; }
 .verdict h1 { font-size: clamp(26px, 3vw, 38px); line-height: 1.12; font-weight: 600; text-wrap: balance; max-width: 26em; }
-.verdict p { color: var(--ink-2); margin-top: 6px; max-width: 100ch; }
+.verdict p { color: var(--ink-2); margin-top: 6px; max-width: 110ch; text-wrap: pretty; }
+.verdict .intro { color: var(--ink); margin: 0 0 14px; max-width: none; }
+.beside { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); gap: 0 40px; }
 
-.stage { background: var(--canvas); border-radius: 10px; overflow: hidden; }
+.stage { background: var(--canvas); border-radius: 10px; overflow: hidden; display: grid; grid-template-columns: minmax(0, 1fr) 344px; }
+.board { min-width: 0; display: flex; flex-direction: column; }
+.board .draw { flex: 1; display: flex; align-items: center; }
+
+/* margins: every target on one shared scale, target in the middle */
+.margins { border-left: 1px solid var(--line); padding: 16px 20px 18px; background: var(--surface); }
+.margins h2 { font-size: 20px; font-weight: 600; }
+.margins ul { list-style: none; margin: 0; padding: 0; }
+.legend { display: flex; flex-wrap: wrap; gap: 2px 14px; font-size: 15px; color: var(--ink-2); margin: 4px 0 6px; }
+.legend .mk.mk { position: static; display: inline-block; margin: 0 6px 0 0; vertical-align: middle; }
+.spec { padding: 9px 0 10px; border-top: 1px solid var(--line); }
+.spec div:not(.track) { display: flex; justify-content: space-between; gap: 10px; }
+.spec b { font-size: 19px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.spec .sub { font-size: 15px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.track { position: relative; height: 18px; margin: 3px 0; background: linear-gradient(var(--axis), var(--axis)) 0 50% / 100% 1px no-repeat; }
+.track .limit { position: absolute; left: 50%; top: 0; bottom: 0; border-left: 2px solid var(--ink); margin-left: -1px; }
+.track .reach { position: absolute; top: 7px; height: 4px; background: var(--s1); opacity: .45; }
+.mk { position: absolute; top: 50%; }
+.mk.sized { width: 12px; height: 12px; margin: -6px; border-radius: 50%; background: var(--s1); }
+.mk.hand { width: 12px; height: 12px; margin: -6px; border-radius: 50%; border: 2px solid var(--s2); background: var(--surface); }
+.mk.worst { width: 4px; height: 14px; margin: -7px -2px; background: var(--s1); }
+.scale { display: flex; justify-content: space-between; font-size: 14px; color: var(--ink-2); padding-top: 2px; }
+.facts { border-top: 1px solid var(--line); margin-top: 8px; padding-top: 10px; display: grid; gap: 6px; }
+.facts p { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.facts b { font-size: 19px; font-weight: 600; text-align: right; }
+
+.tabs { display: flex; gap: 4px; margin-top: 30px; border-bottom: 1px solid var(--axis); overflow-x: auto; }
+.tabs button { border: 0; background: none; padding: 10px 14px; cursor: pointer; font-size: 19px; color: var(--ink-2); white-space: nowrap; border-bottom: 3px solid transparent; }
+.tabs button:hover { color: var(--ink); }
+.tabs button[aria-selected="true"] { color: var(--ink); font-weight: 600; border-bottom-color: var(--action); }
+.tabs button:focus-visible { outline-offset: -3px; }
+.own { margin-top: 44px; padding-top: 20px; border-top: 1px solid var(--axis); display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 14px 32px; align-items: start; }
+.own h2 { font-size: 22px; font-weight: 600; } .own p { color: var(--ink-2); max-width: 60ch; }
+.own pre { margin: 0; padding: 14px 16px; background: var(--surface); border-radius: 8px; overflow-x: auto; font-size: 15px; line-height: 1.6; }
 .draw { overflow-x: auto; background-image: radial-gradient(var(--dot) 1px, transparent 1.3px); background-size: 20px 20px; }
 .draw svg { display: block; width: 100%; min-width: 660px; max-height: 560px; }
 .draw svg.wide { min-width: 1000px; }
@@ -92,6 +131,7 @@ fieldset:disabled .box, fieldset:disabled select { background: none; border-colo
 .dev { cursor: default; outline: 0; }
 .dev .halo { fill: transparent; }
 .dev:hover .halo, .dev:focus-visible .halo, .dev.on .halo { fill: var(--pick); }
+tr[data-row]:hover td { background: var(--pick); }
 .replay { display: flex; align-items: center; gap: 14px; padding: 12px 18px 14px; border-top: 1px solid var(--line); }
 .replay input { flex: 1; min-width: 80px; accent-color: var(--action); height: 24px; }
 .replay output { min-width: 19em; text-align: right; color: var(--ink-2); font-variant-numeric: tabular-nums; }
@@ -109,11 +149,13 @@ tr:last-child > * { border-bottom: 0; }
 .ok { color: var(--good); }
 .scroll { overflow-x: auto; position: relative; }
 .vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-section.block { margin-top: 34px; }
+section.block { margin-top: 26px; }
 .block h2 { font-size: 22px; font-weight: 600; }
 .block .lead { color: var(--ink-2); margin-bottom: 10px; max-width: 72ch; }
-.duo { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 34px 32px; margin-top: 34px; }
-.duo section.block { margin: 0; min-width: 0; }
+.duo { display: grid; grid-auto-rows: auto; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 30px 32px; margin-top: 26px; }
+.duo section.block { margin: 0; min-width: 0; display: grid; grid-template-rows: subgrid; grid-row: span 3; row-gap: 0; }
+.duo section.block > div { grid-row: 3; min-width: 0; } /* charts in a row start level */
+.duo .lead { max-width: 60ch; }
 
 .plot { background: var(--surface); border-radius: 8px; padding: 12px 12px 6px; }
 .plot svg { display: block; width: 100%; touch-action: pan-y; }
@@ -129,28 +171,38 @@ details .scroll { max-height: 220px; overflow: auto; }
 .row { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
 footer { color: var(--ink-2); font-size: 15px; margin-top: 40px; max-width: 80ch; }
 
-@media (max-width: 900px) {
-  .shell { grid-template-columns: minmax(0, 1fr); padding: 0 16px 40px; }
+@media (max-width: 1240px) { .live .stage { grid-template-columns: minmax(0, 1fr); } .live .margins { border-left: 0; border-top: 1px solid var(--line); } }
+@media (max-width: 1240px) { .beside { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 1000px) {
+  .stage { grid-template-columns: minmax(0, 1fr); }
+  .margins { border-left: 0; border-top: 1px solid var(--line); }
+}
+@media (max-width: 800px) {
+  .shell, .shell.live { grid-template-columns: minmax(0, 1fr); padding: 4px 16px 40px; }
   .top { padding: 12px 16px; }
-  .side { position: static; margin-top: 34px; order: 2; }
-  .live .side { order: 0; margin: 0 0 28px; }
-  .runs { order: 3; flex-basis: 100%; }
-  .quiet#theme { margin-left: auto; }
+  .side { margin-bottom: 28px; }
+  .runs { order: 3; flex-basis: 100%; display: grid; grid-template-columns: 1fr 1fr; }
+  .runs button { text-align: left; line-height: 1.25; padding: 8px 10px; }
+  #theme { margin-left: auto; }
+  .margins { padding: 14px 16px; }
+  .tabs button { padding: 10px 5px; font-size: 17px; }
   th, td { padding: 8px 7px; font-size: 16px; }
   .block > .scroll th:first-child, .block > .scroll td:first-child { position: sticky; left: 0; background: var(--page); padding-right: 12px; white-space: normal; }
-  .replay { flex-wrap: wrap; }
+  .replay { flex-wrap: wrap; padding: 12px 16px 14px; }
   .replay output { min-width: 0; width: 100%; text-align: left; }
 }
+@media (max-width: 480px) { .tabs { gap: 0; justify-content: space-between; } }
 </style>
 </head>
 <body>
 <header class="top">
   <div class="brand">Circuit Sizer</div>
   <nav class="runs" id="runs" aria-label="Runs"></nav>
+  <a href="https://github.com/Hopexist/Circuit-Sizer">Source</a>
   <button class="quiet" id="theme" type="button">Dark theme</button>
 </header>
 <div class="shell" id="shell">
-  <form class="side" id="form" aria-label="Targets" novalidate>
+  <form class="side" id="form" aria-label="Targets" novalidate hidden>
     <h2>Targets</h2>
     <fieldset id="fields">
       <label class="field wide"><span>Amplifier</span><select name="topology" id="topology"></select></label>
@@ -172,16 +224,32 @@ footer { color: var(--ink-2); font-size: 15px; margin-top: 40px; max-width: 80ch
     <p class="note" id="note" role="status"></p>
   </form>
   <main id="main">
-    <div class="verdict"><h1 id="headline"></h1><p id="subline"></p></div>
-    <div class="stage">
-      <div class="draw" id="draw"></div>
-      <div class="replay" id="replay">
-        <button class="quiet" id="play" type="button">Replay search</button>
-        <input type="range" id="scrub" min="0" value="0" aria-label="Step through the search">
-        <output id="step"></output>
+    <div class="verdict"><p class="intro" id="intro" hidden>Circuit Sizer picks transistor sizes for an amplifier. You set the targets; it simulates thousands of candidates and keeps the one that uses the least power.</p><h1 id="headline"></h1><p id="subline"></p></div>
+    <div class="stage" id="stage">
+      <div class="board">
+        <div class="draw" id="draw"></div>
+        <div class="replay" id="replay">
+          <button class="quiet" id="play" type="button">Replay search</button>
+          <input type="range" id="scrub" min="0" value="0" aria-label="Step through the search">
+          <output id="step"></output>
+        </div>
       </div>
+      <section class="margins" id="margins" aria-label="Distance from each target"></section>
     </div>
-    <div id="results"></div>
+    <div class="tabs" id="tabs" role="tablist" aria-label="Details">
+      <button type="button" role="tab" id="tab-performance" aria-controls="results">Performance</button>
+      <button type="button" role="tab" id="tab-robustness" aria-controls="results">Robustness</button>
+      <button type="button" role="tab" id="tab-transistors" aria-controls="results">Transistors</button>
+      <button type="button" role="tab" id="tab-search" aria-controls="results">Search</button>
+    </div>
+    <div id="results" role="tabpanel"></div>
+    <section class="own" id="own" hidden>
+      <div><h2>Size your own</h2><p>These are saved runs. The app runs on your computer, because it needs ngspice. Setup covers Linux with apt and macOS with Homebrew.</p></div>
+      <pre tabindex="0" aria-label="Commands to install and start"><code>git clone https://github.com/Hopexist/Circuit-Sizer
+cd Circuit-Sizer
+./scripts/setup.sh
+.venv/bin/circuit-sizer ui</code></pre>
+    </section>
     <footer>Every number here comes from ngspice. <span id="models"></span></footer>
   </main>
 </div>
@@ -231,7 +299,7 @@ const um = v => (v * 1e6).toFixed(2);
 const meets = (key, v, target) => M[key].dir === "min" ? v >= target : v <= target;
 
 /* ---------- state ---------- */
-const state = { info: null, runs: JSON.parse($("baked").textContent), at: 0, i: 0, job: null, playing: null };
+const state = { info: null, runs: JSON.parse($("baked").textContent), at: 0, i: 0, tab: "performance", job: null, playing: null };
 const run = () => state.runs[state.at];
 const entry = () => run().history[state.i];
 const isFinal = () => !run().live && state.i === run().history.length - 1;
@@ -351,6 +419,35 @@ function drawSchematic(d) {
 }
 const mark = name => document.querySelectorAll("[data-row]").forEach(r => { r.style.background = r.dataset.row === name ? "var(--pick)" : ""; });
 
+/* ---------- margins ---------- */
+const REACH = 0.5; /* the scale runs from half the target to one and a half times it */
+const past = (k, v, t) => (M[k].dir === "min" ? v - t : t - v) / t;
+function drawMargins(d) {
+  const r = run(), specs = r.problem.specs, h = r.hand && r.hand.nominal, fin = isFinal();
+  const at = m => 50 + 50 * Math.max(-1, Math.min(1, m / REACH));
+  const row = k => {
+    const t = specs[k], v = d.nominal && d.nominal[k], w = fin ? worst(r, k) : null, hv = h && h[k];
+    const bad = v == null || !meets(k, v, t), badWorst = w != null && !meets(k, w, t);
+    const pos = x => at(past(k, x, t)), put = (cls, x) => x == null ? "" : `<i class="mk ${cls}" style="left:${pos(x)}%"></i>`;
+    const span = v != null && w != null ? `<i class="reach" style="left:${Math.min(pos(v), pos(w))}%;width:${Math.abs(pos(v) - pos(w))}%"></i>` : "";
+    return `<li class="spec" data-spec="${k}"><div><span>${M[k].label}</span><b class="${bad ? "miss" : ""}">${bad ? "✕ " : ""}${show(k, v)}</b></div>
+      <div class="track" aria-hidden="true"><i class="limit"></i>${span}${put("hand", hv)}${put("worst", w)}${put("sized", v)}</div>
+      <div class="sub"><span>${M[k].dir === "min" ? "at least" : "at most"} ${num(t * M[k].k)}${M[k].unit === "°" ? "" : " "}${M[k].unit}</span>${w != null ? `<span class="${badWorst ? "miss" : ""}">${badWorst ? "✕ " : ""}worst corner ${show(k, w)}</span>` : ""}</div></li>`;
+  };
+  const mc = fin && r.mismatch, keys = Object.keys(M).filter(k => specs[k] != null);
+  $("margins").innerHTML = `<h2>Distance from target</h2>
+    <p class="legend"><span><i class="mk sized"></i>${fin ? "Sized" : "This step"}</span>${fin && r.corners ? `<span><i class="mk worst"></i>Worst corner</span>` : ""}${h ? `<span><i class="mk hand"></i>Hand calculation</span>` : ""}</p>
+    <ul>${keys.map(row).join("")}</ul>
+    ${keys.length ? `<div class="scale" aria-hidden="true"><span>50% short</span><span>target</span><span>50% spare</span></div>` : ""}
+    <div class="facts">${specs.power_w == null ? `<p><span>Power</span><b>${show("power_w", d.nominal && d.nominal.power_w)}</b></p>` : ""}
+      ${mc ? `<p><span>Pass with random mismatch</span><b>${mc.passed} of ${mc.samples}</b></p>` : ""}</div>`;
+  $("margins").querySelectorAll("[data-spec]").forEach(el => {
+    const k = el.dataset.spec, line = (name, v) => v == null ? "" : `<br>${name} <b>${show(k, v)}</b>, ${Math.abs(past(k, v, specs[k]) * 100).toFixed(0)}% ${past(k, v, specs[k]) < 0 ? "short" : "spare"}`;
+    el.addEventListener("pointermove", e => showTip(M[k].label + line(fin ? "Sized" : "This step", d.nominal && d.nominal[k]) + line("Worst corner", fin ? worst(r, k) : null) + line("Hand calculation", h && h[k]), e.clientX, e.clientY));
+    el.addEventListener("pointerleave", hideTip);
+  });
+}
+
 /* ---------- charts ---------- */
 const lin = (a, b, p, q) => v => p + (v - a) / (b - a) * (q - p);
 const niceTicks = (a, b, n) => {
@@ -454,7 +551,8 @@ function headline() {
   const h = r.hand.nominal, hm = h ? missed(specs, k => h[k]) : [];
   const count = `${r.simulations.toLocaleString("en-US")} circuits simulated in ${Math.round(r.seconds)} seconds.`;
   const advice = r.feasible ? "" : "This is the closest design found. Relax a target or raise the search effort. ";
-  $("subline").textContent = advice + (h ? `The hand calculation it started from draws ${show("power_w", h.power_w)}${hm.length ? ` and misses ${names(hm)}` : ""}. ` : "") + count;
+  const about = `${eng(r.problem.cl, "F")} load, ${num(r.problem.vdd)} V supply. `;
+  $("subline").textContent = advice + about + (h ? `The hand calculation it started from draws ${show("power_w", h.power_w)}${hm.length ? ` and misses ${names(hm)}` : ""}. ` : "") + count;
 }
 function specTable(d) {
   const r = run(), specs = r.problem.specs, h = r.hand && r.hand.nominal, fin = isFinal();
@@ -462,9 +560,9 @@ function specTable(d) {
     const bad = v != null && specs[k] != null && !meets(k, v, specs[k]);
     return `<td class="${cls}${bad ? " miss" : ""}">${bad ? "✕ " : ""}${show(k, v)}</td>`;
   };
-  return `<section class="block"><h2>Results</h2><div class="scroll" tabindex="0" role="region" aria-label="Results"><table>
-    <tr><th><span class="vh">Metric</span></th><th>Target</th><th>Hand calculation</th><th>${fin ? "Sized" : "This step"}</th><th>Worst corner</th></tr>
-    ${Object.keys(M).filter(k => specs[k] != null || (d.nominal && d.nominal[k] != null)).map(k => `<tr><td>${M[k].label}</td><td>${specs[k] != null ? (M[k].dir === "min" ? "at least " : "at most ") + show(k, specs[k]) : "–"}</td>${cell(k, h && h[k])}${cell(k, d.nominal && d.nominal[k], "main")}${cell(k, fin ? worst(r, k) : null)}</tr>`).join("")}
+  return `<section class="block"><h2>All results</h2><div class="scroll" tabindex="0" role="region" aria-label="All results"><table>
+    <tr><th><span class="vh">Metric</span></th><th>${fin ? "Sized" : "This step"}</th><th>Worst corner</th><th>Target</th><th>Hand calculation</th></tr>
+    ${Object.keys(M).filter(k => specs[k] != null || (d.nominal && d.nominal[k] != null)).map(k => `<tr><td>${M[k].label}</td>${cell(k, d.nominal && d.nominal[k], "main")}${cell(k, fin ? worst(r, k) : null)}<td>${specs[k] != null ? (M[k].dir === "min" ? "at least " : "at most ") + show(k, specs[k]) : "–"}</td>${cell(k, h && h[k])}</tr>`).join("")}
   </table></div></section>`;
 }
 function cornerTable(r) {
@@ -507,7 +605,7 @@ function charts(d) {
   const r = run(), h = r.hand && r.hand.nominal, n = d.nominal, specs = r.problem.specs;
   const pair = key => [{ name: isFinal() ? "Sized" : "This step", color: "var(--s1)", pts: n.bode.freq.map((f, i) => [f, n.bode[key][i]]) }]
     .concat(h ? [{ name: "Hand calculation", color: "var(--s2)", pts: h.bode.freq.map((f, i) => [f, h.bode[key][i]]) }] : []);
-  if (n) {
+  if ($("gain") && n) {
     const top = Math.ceil(Math.max(...n.bode.mag_db, ...(h ? h.bode.mag_db : [])) / 20) * 20;
     chart($("gain"), { title: "Open-loop gain against frequency", x: { ...AX.freq, max: 1e9 }, y: { min: -40, max: top, fmt: v => num(v), tip: v => v.toFixed(1) + " dB", ticks: niceTicks(-40, top, 6) }, series: pair("mag_db"), refs: [{ y: 0, label: `Unity gain, crossed at ${show("gbw_hz", n.gbw_hz)}`, left: true }] });
     chart($("phase"), { title: "Open-loop phase against frequency", x: { ...AX.freq, max: 1e9 }, y: { min: -225, max: 15, ticks: [0, -45, -90, -135, -180], fmt: v => v + "°", tip: v => v.toFixed(0) + "°" }, series: pair("phase_deg"), refs: specs.pm_deg ? [{ y: specs.pm_deg - 180, label: `Limit for ${num(specs.pm_deg)}° margin`, left: true }] : [], at: [n.gbw_hz, n.pm_deg - 180] });
@@ -523,7 +621,7 @@ function charts(d) {
     chart($("rejection"), { title: "Common-mode and supply rejection against frequency", x: AX.freq, y: { fmt: v => num(v), tip: v => v.toFixed(1) + " dB" }, series: [{ name: "Common-mode", color: "var(--s1)", pts: pts("cmrr_db") }, { name: "Supply", color: "var(--s2)", pts: pts("psrr_db") }] });
   }
   const aim = r.problem.objective, k = M[aim].k, hist = r.history;
-  if (hist.length > 1) {
+  if ($("progress")) {
     const marks = []; let last = "";
     const label = { search: "Search", refine: r.robust ? "All corners" : "Refining", harden: "Corners", polish: "Polish" };
     hist.forEach(e => { if (e.stage !== last) { if (e.stage !== "search") marks.push({ x: e.simulations, label: label[e.stage] }); last = e.stage; } });
@@ -559,34 +657,45 @@ function render() {
   if (!r) {
     $("headline").textContent = "Set your targets and size an amplifier";
     $("subline").textContent = "Thousands of candidate circuits are simulated in ngspice. The best one appears here as it improves.";
-    $("draw").parentElement.hidden = true; $("results").innerHTML = ""; return;
+    $("stage").hidden = $("tabs").hidden = true; $("results").innerHTML = ""; return;
   }
-  $("draw").parentElement.hidden = !have;
+  $("stage").hidden = $("tabs").hidden = !have;
   headline();
   if (!have) { $("results").innerHTML = ""; return; }
   const d = design(), e = entry(), fin = isFinal();
   $("scrub").max = r.history.length - 1; $("scrub").value = state.i; $("play").disabled = !!r.live;
   $("step").textContent = `${e.simulations.toLocaleString("en-US")} simulated, ${show("power_w", e.nominal.power_w)}, ${e.feasible ? "targets met" : "targets not met"}`;
-  drawSchematic(d);
+  drawSchematic(d); drawMargins(d);
+  document.querySelectorAll("#tabs [role=tab]").forEach(b => { const on = b.id === "tab-" + state.tab; b.setAttribute("aria-selected", on); b.tabIndex = on ? 0 : -1; });
+  $("results").setAttribute("aria-labelledby", "tab-" + state.tab);
   const open = [...document.querySelectorAll(".plot details[open]")].map(x => x.parentElement.id);
   const canSweep = !r.live && r.job && r.problem.specs.gbw_hz;
   const aim = M[r.problem.objective], n = d.nominal;
-  $("results").innerHTML = specTable(d) + `
-    <div class="duo">
-      <section class="block"><h2>Gain (dB)</h2><div class="plot" id="gain"></div></section>
-      <section class="block"><h2>Phase</h2><div class="plot" id="phase"></div></section>
+  const later = `<p class="lead" style="margin-top:26px">Corners and mismatch are checked on the finished design.${r.live ? "" : " Move the slider to the end to see them."}</p>`;
+  const panel = {
+    performance: () => `<div class="duo">
+      <section class="block"><h2>Gain (dB)</h2><p class="lead">${n ? `Holds ${show("gain_db", n.gain_db)} up to ${eng(n.bw_hz, "Hz")}, then falls to unity at ${show("gbw_hz", n.gbw_hz)}.` : ""}</p><div class="plot" id="gain"></div></section>
+      <section class="block"><h2>Phase</h2><p class="lead">${n ? `${show("pm_deg", n.pm_deg)} of margin where gain reaches unity, circled.` : ""}</p><div class="plot" id="phase"></div></section>
       ${r.step && fin ? `<section class="block"><h2>Step response (V)</h2><p class="lead">Wired as a follower. Rises at ${show("slew_v_s", r.step.slew_rise_v_s)}, falls at ${show("slew_v_s", r.step.slew_fall_v_s)}, overshoots ${(r.step.overshoot * 100).toFixed(1)}%, settles to 1% in ${eng(r.step.settle_s, "s")}.</p><div class="plot" id="step-plot"></div></section>` : ""}
       ${n && n.noise ? `<section class="block"><h2>Input noise (nV/√Hz)</h2><p class="lead">Adds up to ${show("noise_v", n.noise_v)} from 1 Hz to 10 GHz, wired as a follower.</p><div class="plot" id="noise"></div></section>` : ""}
-      ${n && n.rejection ? `<section class="block"><h2>Rejection (dB)</h2><p class="lead">How well it ignores signals common to both inputs, and ripple on the supply. Drawn for perfectly matched devices; see Mismatch for a realistic figure.</p><div class="plot" id="rejection"></div></section>` : ""}
+      ${n && n.rejection ? `<section class="block"><h2>Rejection (dB)</h2><p class="lead">How well it ignores signals common to both inputs, and ripple on the supply. Drawn for perfectly matched devices; the Robustness tab has a realistic figure.</p><div class="plot" id="rejection"></div></section>` : ""}
+    </div>` + specTable(d),
+    robustness: () => !fin ? later : `<div class="beside">${cornerTable(r)}
       ${fin && r.mismatch ? `<section class="block"><h2>Mismatch</h2><p class="lead">${r.mismatch.samples} copies with random device differences, at the typical corner. ${r.mismatch.passed === r.mismatch.samples ? "All meet" : r.mismatch.passed + " meet"} every target. Offset spreads by ${eng(r.mismatch.offset_sigma_v, "V")} (one sigma), and 95% reject common-mode signals by at least ${r.mismatch.cmrr_p5_db.toFixed(0)} dB.</p><div class="plot" id="offset"></div></section>` : ""}
+    </div>`,
+    transistors: () => deviceTable(d) + (fin && r.sensitivity ? sensitivityTable(r) : ""),
+    search: () => `<div class="duo">
       ${r.history.length > 1 ? `<section class="block"><h2>Search progress (${aim.label.toLowerCase()}, ${aim.unit})</h2><p class="lead">Each dot is a new best design. ${r.robust ? "The number rises when the search starts checking every corner." : ""}</p><div class="plot" id="progress"></div></section>` : ""}
-      ${(r.sweep && r.sweep.length > 1) || canSweep ? `<section class="block"><h2>What bandwidth costs (µW)</h2><p class="lead">Lowest power found at each bandwidth target, with the other targets held. Typical corner shown.</p>${r.sweep && r.sweep.length > 1 ? `<div class="plot" id="sweep"></div>` : r.sweeping ? `<p class="lead">Tracing. Points appear as they are solved.</p>` : `<button class="quiet" type="button" id="doSweep">Trace power against bandwidth</button>`}${r.sweeping ? `<div class="row"><button class="quiet" type="button" id="stopSweep">Stop tracing</button></div>` : ""}</section>` : ""}
-    </div>
-    ${deviceTable(d)}
-    ${fin && r.sensitivity ? sensitivityTable(r) : ""}
-    ${fin ? cornerTable(r) : ""}`;
+      ${(r.sweep && r.sweep.length > 1) || canSweep ? `<section class="block"><h2>What bandwidth costs (µW)</h2><p class="lead">Lowest power found at each bandwidth target, with the other targets held. Typical corner shown.</p><div>${r.sweep && r.sweep.length > 1 ? `<div class="plot" id="sweep"></div>` : r.sweeping ? `<p class="lead">Tracing. Points appear as they are solved.</p>` : `<button class="quiet" type="button" id="doSweep">Trace power against bandwidth</button>`}${r.sweeping ? `<div class="row"><button class="quiet" type="button" id="stopSweep">Stop tracing</button></div>` : ""}</div></section>` : ""}
+    </div>`,
+  };
+  $("results").innerHTML = panel[state.tab]();
   charts(d);
   open.forEach(id => { const x = $(id); if (x) x.querySelector("details").open = true; });
+  document.querySelectorAll("tr[data-row]").forEach(tr => {
+    const dev = $("draw").querySelector(`[data-dev="${tr.dataset.row}"]`);
+    tr.onpointerenter = () => dev && dev.classList.add("on"); tr.onpointerleave = () => dev && dev.classList.remove("on");
+  });
   if ($("getNet")) {
     $("getNet").onclick = () => save(`${r.problem.topology}.sp`, r.netlist, "text/plain");
     $("getRun").onclick = () => save(`${r.problem.topology}-run.json`, JSON.stringify(r), "application/json");
@@ -604,8 +713,19 @@ function tabs() {
 }
 function select(i) {
   stopPlay(); state.at = i; state.i = Math.max(0, run().history.length - 1);
-  tabs(); fill(run().problem, run()); render();
+  tabs(); fill(run().problem, run()); render(); remember();
 }
+
+/* the address remembers the example and tab, so a view can be linked to */
+const remember = () => { if (!state.info) history.replaceState(null, "", `#${state.at + 1}-${state.tab}`); };
+const openTab = name => { state.tab = name; render(); remember(); };
+$("tabs").onclick = e => { const b = e.target.closest("[role=tab]"); if (b) openTab(b.id.slice(4)); };
+$("tabs").onkeydown = e => {
+  const all = [...$("tabs").children], at = all.findIndex(b => b.id === "tab-" + state.tab);
+  const to = { ArrowRight: (at + 1) % all.length, ArrowLeft: (at + all.length - 1) % all.length, Home: 0, End: all.length - 1 }[e.key];
+  if (to == null) return;
+  e.preventDefault(); openTab(all[to].id.slice(4)); all[to].focus();
+};
 
 /* replay */
 function stopPlay() { clearInterval(state.playing); state.playing = null; $("play").textContent = "Replay search"; }
@@ -721,7 +841,7 @@ addEventListener("scroll", hideTip, { passive: true });
     try { state.info = await api("/api/info"); } catch (err) { say(err.message, true); }
   }
   if (state.info) {
-    $("shell").classList.add("live");
+    $("shell").classList.add("live"); $("form").hidden = false;
     for (const k in state.info.topologies) titles[k] = state.info.topologies[k].title;
     if (!state.info.ngspice) say("ngspice is not installed. Run ./scripts/setup.sh, then reload.", true);
   }
@@ -730,11 +850,10 @@ addEventListener("scroll", hideTip, { passive: true });
   $("process").innerHTML = Object.entries(kits).map(([k, p]) => `<option value="${esc(k)}"${p.installed ? "" : " disabled"}>${esc(p.title)}${p.installed ? "" : ", run circuit-sizer get-sky130"}</option>`).join("");
   $("topology").onchange = () => { const t = state.info && state.info.topologies[F.topology.value]; if (t) fill({ topology: F.topology.value, specs: t.specs, cl: t.cl, vdd: 1.8, objective: F.objective.value, process: F.process.value }); };
   if (state.info) { $("topology").onchange(); F.effort.value = "quick"; }
-  else if (state.runs.length) {
-    $("fields").disabled = true; $("go").hidden = true;
-    $("note").innerHTML = "These are saved runs. To size your own, install Circuit Sizer and run <code>circuit-sizer ui</code>.";
-  }
-  if (state.runs.length) select(0); else render();
+  else if (state.runs.length) $("own").hidden = $("intro").hidden = false;
+  const link = location.hash.match(/^#(\d+)-(\w+)$/);
+  if (link && $("tab-" + link[2])) state.tab = link[2];
+  if (state.runs.length) select(link && state.runs[link[1] - 1] ? link[1] - 1 : 0); else render();
 })();
 </script>
 </body>

@@ -28,4 +28,5 @@ def test_page_shows_every_metric():
 
 
 def test_page_works_offline():
-    assert not re.findall(r"(?:src|href|url)\s*[=(]\s*[\"']?https?:", PAGE)
+    page = re.sub(r"<a href=[^>]*>", "", PAGE)  # a link the reader may follow loads nothing
+    assert not re.findall(r"(?:src|href|url)\s*[=(]\s*[\"']?https?:", page)
