@@ -4,7 +4,9 @@ Give it targets for an amplifier (gain, bandwidth, phase margin, slew rate, load
 [ngspice](https://ngspice.sourceforge.io) with SciPy until it finds transistor sizes that meet
 them on the least power, then checks the design hot, cold, fast, slow and at ±10% supply.
 
-![A sized two-stage op-amp with its schematic and results](docs/screenshot.png)
+**[See finished designs on the live site](https://hopexist.github.io/Circuit-Sizer/)**, with nothing to install.
+
+[![A sized two-stage op-amp with its schematic and results](docs/screenshot.png)](https://hopexist.github.io/Circuit-Sizer/)
 
 The example above: a two-stage op-amp driving 2 pF from 1.8 V.
 
@@ -43,8 +45,6 @@ circuit-sizer run miller --process sky130
 ```
 
 `circuit-sizer run` exits with 0 when every target is met and 1 when one is missed.
-
-To see finished runs without installing anything, download `docs/index.html` and open it.
 
 ## How it works
 
