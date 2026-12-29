@@ -15,6 +15,18 @@ from circuit_sizer.topologies import TOPOLOGIES
 
 ROOT = Path(__file__).resolve().parent.parent
 RUNS = ROOT / "docs" / "runs"
+PAGE = ROOT / "docs" / "index.html"
+SITE = "https://hopexist.github.io/Circuit-Sizer/"
+PREVIEW = f"""<meta property="og:type" content="website">
+<meta property="og:title" content="Circuit Sizer">
+<meta property="og:description" content="Finds the transistor sizes that meet an amplifier's targets on the least power.">
+<meta property="og:url" content="{SITE}">
+<meta property="og:image" content="{SITE}preview.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="A sized two-stage op-amp: its schematic and its distance from each target">
+<meta name="twitter:card" content="summary_large_image">
+"""
 EXAMPLES = {
     "miller-20mhz": ("miller", {}, 2e-12),
     "miller-sensor": ("miller", {"gain_db": 75, "gbw_hz": 1e6, "pm_deg": 60, "slew_v_s": 0.5e6}, 5e-12),
@@ -33,7 +45,11 @@ def main() -> int:
             print_result(result)
             result["sweep"] = sweep(problem, result["sizes"])
             (RUNS / f"{name}.json").write_text(json.dumps(result, separators=(",", ":")))
-    export_html([json.loads((RUNS / f"{n}.json").read_text()) for n in EXAMPLES], ROOT / "docs" / "index.html")
+    export_html([json.loads((RUNS / f"{n}.json").read_text()) for n in EXAMPLES], PAGE)
+    page = PAGE.read_text()
+    if '<link rel="icon"' not in page:
+        raise RuntimeError("web/index.html lost the line the link preview goes before")
+    PAGE.write_text(page.replace("<link rel=\"icon\"", PREVIEW + "<link rel=\"icon\"", 1))  # only the site is shared by link
     return 0
 
 

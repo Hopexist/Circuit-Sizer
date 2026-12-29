@@ -129,6 +129,10 @@ fieldset:disabled .box, fieldset:disabled select { background: none; border-colo
 .parts svg { display: block; }
 .ruler { display: flex; align-items: center; gap: 8px; margin-top: 14px; font-size: 14px; color: #a9c5be; }
 .ruler i { border: 1px solid #a9c5be; border-top: 0; height: 6px; }
+.against { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-top: 24px; }
+.against select { width: auto; max-width: 100%; }
+.outcome { font-size: 22px; font-weight: 600; line-height: 1.25; margin-top: 16px; max-width: 46ch; text-wrap: pretty; }
+.beside.even { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .own { margin-top: 44px; padding-top: 20px; border-top: 1px solid var(--axis); display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 14px 32px; align-items: start; }
 .own h2 { font-size: 22px; font-weight: 600; } .own p { color: var(--ink-2); max-width: 60ch; }
 .stage.preview, .live .stage.preview { grid-template-columns: minmax(0, 1fr); }
@@ -193,7 +197,7 @@ details .scroll { max-height: 220px; overflow: auto; }
 footer { color: var(--ink-2); font-size: 15px; margin-top: 40px; max-width: 80ch; }
 
 @media (max-width: 1240px) { .live .stage { grid-template-columns: minmax(0, 1fr); } .live .margins { border-left: 0; border-top: 1px solid var(--line); } }
-@media (max-width: 1240px) { .beside { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 1240px) { .beside, .beside.even { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 1000px) {
   .stage { grid-template-columns: minmax(0, 1fr); }
   .margins { border-left: 0; border-top: 1px solid var(--line); }
@@ -229,9 +233,16 @@ footer { color: var(--ink-2); font-size: 15px; margin-top: 40px; max-width: 80ch
   .block > .scroll .stack td:first-child { grid-column: 1 / -1; position: static; background: none; padding: 0; font-weight: 600; }
   .block > .scroll .stack.ends td:first-child { grid-area: 1 / 1 / 2 / -2; }
   .stack.ends td:last-child { grid-area: 1 / -2 / 2 / -1; } .stack.ends th:last-child { display: none; }
+  .stack.heat { --cols: 1fr 1.2fr 1fr 1fr 1fr 1fr 1fr; }
+  .stack.heat tr { column-gap: 2px; }
+  .stack.heat th { font-size: 14px; } .stack.heat td { font-size: 14px; padding: 2px 3px 2px 0; }
+  .stack.heat th:nth-child(2) { display: none; }
+  .block > .scroll .stack.heat td:first-child { grid-area: 1 / 1 / 2 / -3; font-size: 15px; }
+  .stack.heat td:nth-child(2) { grid-area: 1 / -3 / 2 / -1; font-size: 15px; }
+  .stack.heat td[colspan] { grid-column: 1 / -1; text-align: left; }
   .copy pre { padding-top: 48px; }
 }
-@media (max-width: 480px) { .tabs { gap: 0; justify-content: space-between; } }
+@media (max-width: 480px) { .tabs { gap: 0; justify-content: space-between; } .tabs button { padding: 10px 2px; font-size: 16px; } }
 </style>
 </head>
 <body>
@@ -282,6 +293,7 @@ footer { color: var(--ink-2); font-size: 15px; margin-top: 40px; max-width: 80ch
       <button type="button" role="tab" id="tab-robustness" aria-controls="results">Robustness</button>
       <button type="button" role="tab" id="tab-transistors" aria-controls="results">Transistors</button>
       <button type="button" role="tab" id="tab-search" aria-controls="results">Search</button>
+      <button type="button" role="tab" id="tab-compare" aria-controls="results">Compare</button>
     </div>
     <div id="results" role="tabpanel"></div>
     <section class="own" id="own" hidden>
@@ -341,7 +353,7 @@ const um = v => (v * 1e6).toFixed(2);
 const meets = (key, v, target) => M[key].dir === "min" ? v >= target : v <= target;
 
 /* ---------- state ---------- */
-const state = { info: null, runs: JSON.parse($("baked").textContent), at: 0, i: 0, tab: "performance", dev: null, job: null, playing: null };
+const state = { info: null, runs: JSON.parse($("baked").textContent), at: 0, i: 0, tab: "performance", dev: null, other: null, job: null, playing: null };
 const run = () => state.runs[state.at];
 const entry = () => run().history[state.i];
 const isFinal = () => !run().live && state.i === run().history.length - 1;
@@ -641,7 +653,7 @@ function sensitivityTable(r) {
     const text = k === "gain_db" ? sign(v, 1) + " dB" : k === "pm_deg" ? sign(v, 1) + "°" : sign(v * 100, 1) + "%";
     return `<td style="background:color-mix(in srgb, var(--${good ? "better" : "worse"}) ${depth < 0.04 ? 0 : Math.round(8 + depth * 40)}%, transparent)">${text.replace(/^0.*/, "0")}</td>`;
   };
-  return `<section class="block"><h2>What each size controls</h2><p class="lead">The effect of making one size 10% larger and leaving the rest alone, at the typical corner. Blue helps, red hurts.</p><div class="scroll" tabindex="0" role="region" aria-label="What each size controls"><table class="heat">
+  return `<section class="block"><h2>What each size controls</h2><p class="lead">The effect of making one size 10% larger and leaving the rest alone, at the typical corner. Blue helps, red hurts.</p><div class="scroll" tabindex="0" role="region" aria-label="What each size controls"><table class="stack heat">
     <tr><th><span class="vh">Size</span></th><th>Now</th>${cols.map(c => `<th>${c[1]}</th>`).join("")}</tr>
     ${r.sensitivity.map(q => `<tr><td>${esc(KNOBS[q.name] || q.name)} <span class="sym">${esc(q.name)}</span></td><td>${q.unit === "m" ? um(q.value) + " µm" : q.unit ? eng(q.value, q.unit.replace("ohm", "Ω")) : num(q.value)}</td>${q.effect ? cols.map(c => cell(q.effect, c)).join("") : `<td colspan="${cols.length}">Too close to a limit to measure</td>`}</tr>`).join("")}
   </table></div></section>`;
@@ -660,12 +672,53 @@ function footprint(q) {
   const gates = Array.from({ length: n }, (_, i) => `<rect x="${(SD + i * (l + SD)) * PX}" y="0" width="${l * PX}" height="${H}" fill="#ff7a80"/>`).join("");
   return `<figure><svg width="${W.toFixed(1)}" height="${H.toFixed(1)}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(q.name)}, ${um(q.w)} by ${um(q.l)} µm${n > 1 ? `, ${n} fingers` : ""}"><rect y="${over * PX}" width="${W}" height="${tall * PX}" fill="${cls === "pdiff" ? "#eab654" : "#62cf94"}"/>${gates}</svg><figcaption>${esc(q.name)}</figcaption></figure>`;
 }
-function scaleDrawing(r, d) {
+function scaleDrawing(sets) {
   const gate = a => num(a.reduce((t, q) => t + q.w * q.l, 0) * 1e12) + " µm² of gate";
-  const row = (name, a) => `<div><h3>${name} <span>${gate(a)}</span></h3><div class="parts">${a.map(footprint).join("")}</div></div>`;
+  const row = ([name, a]) => `<div><h3>${esc(name)} <span>${gate(a)}</span></h3><div class="parts">${a.map(footprint).join("")}</div></div>`;
   return `<section class="block"><h2>Drawn to scale</h2><p class="lead">Every transistor from above: gate in red, n-type silicon in green, p-type in amber. Devices wider than ${FINGER} µm are folded into equal fingers. Resistors and capacitors are left out.</p>
-    <div class="scaled"><div class="sets">${row(isFinal() ? "Sized" : "This step", d.devices)}${r.hand && r.hand.devices ? row("Hand calculation", r.hand.devices) : ""}</div><p class="ruler"><i style="width:${5 * PX}px"></i>5 µm</p></div></section>`;
+    <div class="scaled"><div class="sets">${sets.map(row).join("")}</div><p class="ruler"><i style="width:${5 * PX}px"></i>5 µm</p></div></section>`;
 }
+
+/* ---------- compare ---------- */
+const runName = i => {
+  const name = r => r.problem.title + (r.problem.specs.gbw_hz ? ", " + show("gbw_hz", r.problem.specs.gbw_hz) : ""), own = name(state.runs[i]);
+  return state.runs.filter(r => name(r) === own).length > 1 ? `${own}, run ${i + 1}` : own;
+};
+/* finished runs other than this one, the same amplifier first */
+const rivals = () => state.runs.map((r, i) => i).filter(i => i !== state.at && !state.runs[i].live && state.runs[i].nominal)
+  .sort((a, b) => (state.runs[b].problem.topology === run().problem.topology) - (state.runs[a].problem.topology === run().problem.topology));
+const other = () => rivals().includes(state.other) ? state.other : rivals()[0];
+const times = q => q >= 0.995 && q < 1.005 ? "same" : num(q) + " times";
+const gap = (k, a, b) => {
+  if (a == null || b == null) return "–";
+  if (!k.endsWith("_db") && k !== "pm_deg" && k !== "range_v") return b ? times(a / b) : "–";
+  const d = a - b, t = Math.abs(d).toFixed(k === "range_v" ? 2 : 1);
+  return +t === 0 ? "same" : (d > 0 ? "+" : "−") + t + (k === "pm_deg" ? "°" : " " + M[k].unit);
+};
+function comparison() {
+  const a = run(), at = other();
+  if (a.live || !a.nominal) return `<p class="lead" style="margin-top:26px">Comparing starts when this run finishes.</p>`;
+  if (at == null) return `<p class="lead" style="margin-top:26px">Size a second amplifier to compare it with this one.</p>`;
+  const b = state.runs[at], q = a.nominal.power_w / b.nominal.power_w, sp = a.problem.specs, sq = b.problem.specs;
+  const speed = a.nominal.gbw_hz / b.nominal.gbw_hz;
+  const phrase = (x, noun) => Math.abs(x - 1) < 0.005 ? `the same ${noun}` : x >= 1.5 ? `${num(x, 2)} times the ${noun}` : `${num(Math.abs(x - 1) * 100, 2)}% ${x > 1 ? "more" : "less"} ${noun}`;
+  const row = (name, x, y, d) => `<tr><td>${name}</td><td class="main">${x}</td><td>${y}</td>${d == null ? "" : `<td>${d}</td>`}</tr>`;
+  const head = d => `<tr><th><span class="vh">Metric</span></th><th>This design</th><th>Other design</th>${d ? "<th>This against other</th>" : ""}</tr>`;
+  const ask = (k, t) => t[k] == null ? "–" : (M[k].dir === "min" ? "at least " : "at most ") + show(k, t[k]);
+  const met = r => r.feasible ? `<span class="ok">✓ Met</span>` : `<span class="miss">✕ Missed</span>`;
+  return `<label class="against"><span>Compare with</span><select id="other">${rivals().sort((x, y) => x - y).map(i => `<option value="${i}"${i === at ? " selected" : ""}>${esc(runName(i))}</option>`).join("")}</select></label>
+    <p class="outcome">This design draws ${phrase(q, "power")} and reaches ${phrase(speed, "bandwidth")}.</p>
+    <div class="beside even">
+      <section class="block"><h2>What came out</h2><p class="lead">Typical corner.</p><div class="scroll" tabindex="0" role="region" aria-label="What came out"><table class="stack" style="--cols:1fr 1fr 1.2fr">${head(true)}
+        ${Object.keys(M).filter(k => a.nominal[k] != null || b.nominal[k] != null).map(k => row(M[k].label, show(k, a.nominal[k]), show(k, b.nominal[k]), gap(k, a.nominal[k], b.nominal[k]))).join("")}</table></div></section>
+      <section class="block"><h2>What was asked</h2><p class="lead">Read these first: a harder target or a heavier load usually costs power.</p><div class="scroll" tabindex="0" role="region" aria-label="What was asked"><table class="stack" style="--cols:1fr 1fr">${head(false)}
+        ${Object.keys(M).filter(k => sp[k] != null || sq[k] != null).map(k => row(M[k].label, ask(k, sp), ask(k, sq))).join("")}
+        ${row("Load", eng(a.problem.cl, "F"), eng(b.problem.cl, "F"))}${row("Supply", num(a.problem.vdd) + " V", num(b.problem.vdd) + " V")}${row("Transistor models", esc(kit(a)), esc(kit(b)))}${row("Checked at", a.robust ? "five corners" : "typical corner", b.robust ? "five corners" : "typical corner")}${row("Targets", met(a), met(b))}</table></div></section>
+    </div>
+    <section class="block"><h2>Gain (dB)</h2><p class="lead">Both at the typical corner.</p><div class="plot" id="versus"></div></section>
+    ${scaleDrawing([["This design", a.devices], ["Other design", b.devices]])}`;
+}
+const kit = r => r.problem.process === "sky130" ? "SKY130" : "Generic 180 nm";
 const AX = {
   freq: { log: true, label: "Frequency", fmt: v => eng(v, "Hz"), tip: v => eng(v, "Hz") },
   sims: { label: "Circuits simulated", fmt: v => num(v), tip: v => num(v, 9) + " simulated", min: 0 },
@@ -680,6 +733,11 @@ function charts(d) {
     const top = Math.ceil(Math.max(...n.bode.mag_db, ...(h ? h.bode.mag_db : [])) / 20) * 20;
     chart($("gain"), { title: "Open-loop gain against frequency", x: { ...AX.freq, max: 1e9 }, y: { min: -40, max: top, fmt: v => num(v), tip: v => v.toFixed(1) + " dB", ticks: niceTicks(-40, top, 6) }, series: pair("mag_db"), refs: [{ y: 0, label: `Unity gain, crossed at ${show("gbw_hz", n.gbw_hz)}`, left: true }] });
     chart($("phase"), { title: "Open-loop phase against frequency", x: { ...AX.freq, max: 1e9 }, y: { min: -225, max: 15, ticks: [0, -45, -90, -135, -180], fmt: v => v + "°", tip: v => v.toFixed(0) + "°" }, series: pair("phase_deg"), refs: specs.pm_deg ? [{ y: specs.pm_deg - 180, label: `Limit for ${num(specs.pm_deg)}° margin`, left: true }] : [], at: [n.gbw_hz, n.pm_deg - 180] });
+  }
+  if ($("versus")) {
+    const line = (q, name, color) => ({ name, color, pts: q.nominal.bode.freq.map((f, i) => [f, q.nominal.bode.mag_db[i]]) }), b = state.runs[other()];
+    const top = Math.ceil(Math.max(...r.nominal.bode.mag_db, ...b.nominal.bode.mag_db) / 20) * 20;
+    chart($("versus"), { title: "Open-loop gain of both designs against frequency", x: { ...AX.freq, max: 1e9 }, y: { min: -40, max: top, fmt: v => num(v), tip: v => v.toFixed(1) + " dB", ticks: niceTicks(-40, top, 6) }, series: [line(r, "This design", "var(--s1)"), line(b, "Other design", "var(--s2)")], refs: [{ y: 0, label: "Unity gain", left: true }] });
   }
   if ($("noise")) {
     const pts = q => q.noise.freq.map((f, i) => [f, q.noise.density[i] * 1e9]).filter(p => p[0] <= gridTop(n));
@@ -762,11 +820,12 @@ function render() {
     robustness: () => !fin ? later : `<div class="beside">${cornerTable(r)}
       ${fin && r.mismatch ? `<section class="block"><h2>Mismatch</h2><p class="lead">${r.mismatch.samples} copies with random device differences, at the typical corner. ${r.mismatch.passed === r.mismatch.samples ? "All meet" : r.mismatch.passed + " meet"} every target. Offset spreads by ${eng(r.mismatch.offset_sigma_v, "V")} (one sigma), and 95% reject common-mode signals by at least ${r.mismatch.cmrr_p5_db.toFixed(0)} dB.</p><div class="plot" id="offset"></div></section>` : ""}
     </div>`,
-    transistors: () => deviceTable(d) + scaleDrawing(r, d) + (fin && r.sensitivity ? sensitivityTable(r) : ""),
+    transistors: () => deviceTable(d) + scaleDrawing([[fin ? "Sized" : "This step", d.devices]].concat(r.hand && r.hand.devices ? [["Hand calculation", r.hand.devices]] : [])) + (fin && r.sensitivity ? sensitivityTable(r) : ""),
     search: () => `<div class="duo">
       ${r.history.length > 1 ? `<section class="block"><h2>Search progress (${aim.label.toLowerCase()}, ${aim.unit})</h2><p class="lead">Each dot is a new best design. ${r.robust ? "The number rises when the search starts checking every corner." : ""}</p><div class="plot" id="progress"></div></section>` : ""}
       ${(r.sweep && r.sweep.length > 1) || canSweep ? `<section class="block"><h2>What bandwidth costs (µW)</h2><p class="lead">Lowest power found at each bandwidth target, with the other targets held. Typical corner shown.</p><div>${r.sweep && r.sweep.length > 1 ? `<div class="plot" id="sweep"></div>` : r.sweeping ? `<p class="lead">Tracing. Points appear as they are solved.</p>` : `<button class="quiet" type="button" id="doSweep">Trace power against bandwidth</button>`}${r.sweeping ? `<div class="row"><button class="quiet" type="button" id="stopSweep">Stop tracing</button></div>` : ""}</div></section>` : ""}
     </div>`,
+    compare: comparison,
   };
   $("results").innerHTML = panel[state.tab]();
   /* the phone layout changes display, which would otherwise drop the table roles */
@@ -777,6 +836,7 @@ function render() {
     const dev = $("draw").querySelector(`[data-dev="${tr.dataset.row}"]`);
     tr.onpointerenter = () => dev && dev.classList.add("on"); tr.onpointerleave = () => dev && dev.classList.remove("on");
   });
+  if ($("other")) $("other").onchange = e => { state.other = +e.target.value; render(); remember(); $("other").focus(); };
   if ($("getNet")) {
     $("getNet").onclick = () => save(`${r.problem.topology}.sp`, r.netlist, "text/plain");
     $("getRun").onclick = () => save(`${r.problem.topology}-run.json`, JSON.stringify(r), "application/json");
@@ -789,7 +849,7 @@ function save(name, text, type) {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 function tabs() {
-  $("runs").innerHTML = state.runs.map((r, i) => `<button type="button" aria-pressed="${i === state.at}" data-i="${i}">${esc(r.problem.title)}${r.problem.specs.gbw_hz ? ", " + show("gbw_hz", r.problem.specs.gbw_hz) : ""}</button>`).join("");
+  $("runs").innerHTML = state.runs.map((r, i) => `<button type="button" aria-pressed="${i === state.at}" data-i="${i}">${esc(runName(i))}</button>`).join("");
   $("runs").querySelectorAll("button").forEach(b => b.onclick = () => select(+b.dataset.i));
 }
 function select(i) {
@@ -798,7 +858,7 @@ function select(i) {
 }
 
 /* the address remembers the example and tab, so a view can be linked to */
-const remember = () => { if (!state.info) history.replaceState(null, "", `#${state.at + 1}-${state.tab}`); };
+const remember = () => { if (!state.info) history.replaceState(null, "", `#${state.at + 1}-${state.tab}${state.tab === "compare" && other() != null ? "-" + (other() + 1) : ""}`); };
 const openTab = name => { state.tab = name; render(); remember(); };
 $("tabs").onclick = e => { const b = e.target.closest("[role=tab]"); if (b) openTab(b.id.slice(4)); };
 $("tabs").onkeydown = e => {
@@ -942,8 +1002,9 @@ addEventListener("scroll", hideTip, { passive: true });
   $("form").addEventListener("input", e => { if (!run() && ["cl", "vdd"].includes(e.target.name)) render(); });
   if (state.info) { $("topology").onchange(); F.effort.value = "quick"; }
   else if (state.runs.length) $("own").hidden = $("intro").hidden = false;
-  const link = location.hash.match(/^#(\d+)-(\w+)$/);
+  const link = location.hash.match(/^#(\d+)-([a-z]+)(?:-(\d+))?$/);
   if (link && $("tab-" + link[2])) state.tab = link[2];
+  if (link && link[3]) state.other = link[3] - 1;
   if (state.runs.length) select(link && state.runs[link[1] - 1] ? link[1] - 1 : 0); else render();
 })();
 </script>
