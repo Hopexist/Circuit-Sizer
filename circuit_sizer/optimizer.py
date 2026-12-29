@@ -105,6 +105,10 @@ class Sizer:
         self.lo = np.log([v.lo for v in self.topology.variables])
         self.span = np.log([v.hi for v in self.topology.variables]) - self.lo
         self.simulations = 0
+        self.stage = "search"  # search | refine | checks
+        # An upper bound: both stages stop early once they have converged.
+        self.planned = (self.effort.population * (self.effort.search_gens + 1)
+                        + self.effort.refine_evals // BATCH * BATCH * (len(CORNERS) if robust else 1))
         self.history: list[dict] = []
         self.best: tuple[tuple[bool, float], np.ndarray] = (WORST, np.zeros(len(self.lo)))
 
@@ -133,6 +137,7 @@ class Sizer:
         """Costs for a batch. Best-so-far updates in batch order, so runs repeat exactly."""
         if self.cancelled():
             raise Cancelled
+        self.stage = stage
         sizes = [self.decode(u) for u in points]
         jobs = [(s, c) for s in sizes for c in corners]
         flat = self._simulate(jobs)
@@ -204,6 +209,7 @@ class Sizer:
         try:
             hand = self.decode(self.encode(top.clip(top.hand(p))))
             sizes = self.search()
+            self.stage = "checks"
             *corners, before = self._simulate([(sizes, c) for c in CORNERS] + [(hand, NOMINAL)], EXTRAS)
             spread = corners[0] and monte_carlo(p, top.build(sizes), step_window(top, sizes, p.cl),
                                                 self.seed, self.workers, self.pool)

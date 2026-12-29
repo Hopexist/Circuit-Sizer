@@ -36,6 +36,9 @@ circuit-sizer run miller --gain 70 --gbw 20e6 --pm 60 --slew 10e6 --cl 2e-12 --o
 circuit-sizer report run.json -o report.html    # one self-contained page to share
 ```
 
+**Open run** in the app, or on the [live site](https://hopexist.github.io/Circuit-Sizer/), opens the same `run.json`.
+The app keeps its last 20 runs until you stop it, so reloading the page loses nothing.
+
 To use real foundry transistors, download SkyWater's open 130 nm models once (38 MB) and pick them in
 the app or on the command line:
 
