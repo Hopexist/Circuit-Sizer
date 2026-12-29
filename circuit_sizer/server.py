@@ -17,7 +17,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from .optimizer import EFFORTS, Cancelled, Sizer, sweep
+from .optimizer import EFFORTS, Cancelled, Sizer, problem_dict, sweep
 from .process import PROCESSES
 from .spec import METRICS, OBJECTIVES, Problem, Spec
 from .topologies import TOPOLOGIES
@@ -73,6 +73,13 @@ class Jobs:
 
     def busy(self) -> bool:
         return any(j.state == "running" or j.sweep_state == "running" for j in self.jobs.values())
+
+    def listing(self) -> list[dict]:
+        """Runs worth showing again after the page reloads, oldest first."""
+        with self.lock:
+            kept = [(k, j) for k, j in self.jobs.items() if j.state in ("running", "done")]
+        return [{"id": k, "state": j.state, "sweep_state": j.sweep_state, "problem": problem_dict(j.problem),
+                 "robust": j.robust, "effort": j.sizer.effort_name} for k, j in kept]
 
     def start(self, job: Job) -> str | None:
         with self.lock:
@@ -178,6 +185,8 @@ def make_handler(jobs: Jobs):
             parts = url.path.strip("/").split("/")
             if url.path == "/api/info":
                 self.json(info())
+            elif url.path == "/api/jobs":
+                self.json(jobs.listing())
             elif parts[:2] == ["api", "jobs"] and len(parts) == 3:
                 job = self.job(parts[2])
                 if job:
@@ -185,6 +194,7 @@ def make_handler(jobs: Jobs):
                     state = job.state  # read first: history is complete once this says done
                     self.json({
                         "state": state, "error": job.error, "simulations": job.sizer.simulations,
+                        "planned": job.sizer.planned, "stage": job.sizer.stage,
                         "history": job.history[int(start) if start.isdigit() else 0:],
                         # history is sent incrementally above, so do not repeat it here
                         "result": job.result and {k: v for k, v in job.result.items() if k != "history"},
