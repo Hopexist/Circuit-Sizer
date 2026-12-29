@@ -33,6 +33,7 @@ class Job:
         self.problem, self.robust, self.seed = problem, robust, seed
         self.state = "running"  # running | done | failed | cancelled
         self.error = None
+        self.hidden = False  # removed from the page, but kept so that it can be undone
         self.history: list[dict] = []
         self.result: dict | None = None
         self.sweep_state = "idle"  # idle | running | done | failed | cancelled
@@ -77,7 +78,7 @@ class Jobs:
     def listing(self) -> list[dict]:
         """Runs worth showing again after the page reloads, oldest first."""
         with self.lock:
-            kept = [(k, j) for k, j in self.jobs.items() if j.state in ("running", "done")]
+            kept = [(k, j) for k, j in self.jobs.items() if j.state == "running" or (j.state == "done" and not j.hidden)]
         return [{"id": k, "state": j.state, "sweep_state": j.sweep_state, "problem": problem_dict(j.problem),
                  "robust": j.robust, "effort": j.sizer.effort_name} for k, j in kept]
 
@@ -234,6 +235,9 @@ def make_handler(jobs: Jobs):
                     return None
                 if parts[3] == "cancel":
                     job.stop.set()
+                    return self.json({"ok": True})
+                if parts[3] in ("hide", "show"):
+                    job.hidden = parts[3] == "hide"
                     return self.json({"ok": True})
                 if parts[3] == "sweep":
                     if not job.problem.target("gbw_hz", 0):

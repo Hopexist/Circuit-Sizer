@@ -78,6 +78,10 @@ def test_run_conflict_cancel_and_finish(base):
     # a reloaded page finds finished runs, without the cancelled one
     kept = json.loads(call(base + "/api/jobs")[1])
     assert [j["id"] for j in kept] == [second] and kept[0]["problem"] == done["result"]["problem"]
+    call(f"{base}/api/jobs/{second}/hide", {})
+    assert json.loads(call(base + "/api/jobs")[1]) == []
+    call(f"{base}/api/jobs/{second}/show", {})
+    assert json.loads(call(base + "/api/jobs")[1]) == kept
     tail = json.loads(call(f"{base}/api/jobs/{second}?from={len(done['history']) - 1}")[1])
     assert len(tail["history"]) == 1
     # a sweep blocks new runs, so it has to be stoppable, and restartable afterwards

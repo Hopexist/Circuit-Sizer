@@ -37,6 +37,7 @@ circuit-sizer report run.json -o report.html    # one self-contained page to sha
 ```
 
 **Open run** in the app, or on the [live site](https://hopexist.github.io/Circuit-Sizer/), opens the same `run.json`.
+**Print report** on the Transistors tab prints or saves a PDF of the whole design.
 The app keeps its last 20 runs until you stop it, so reloading the page loses nothing.
 
 To use real foundry transistors, download SkyWater's open 130 nm models once (38 MB) and pick them in
