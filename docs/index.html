@@ -131,6 +131,8 @@ fieldset:disabled .box, fieldset:disabled select { background: none; border-colo
 .ruler i { border: 1px solid #a9c5be; border-top: 0; height: 6px; }
 .own { margin-top: 44px; padding-top: 20px; border-top: 1px solid var(--axis); display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 14px 32px; align-items: start; }
 .own h2 { font-size: 22px; font-weight: 600; } .own p { color: var(--ink-2); max-width: 60ch; }
+.stage.preview, .live .stage.preview { grid-template-columns: minmax(0, 1fr); }
+.copy { position: relative; min-width: 0; } .copy .quiet { position: absolute; top: 8px; right: 8px; background: var(--surface); padding: 4px 10px; }
 .own pre { margin: 0; padding: 14px 16px; background: var(--surface); border-radius: 8px; overflow-x: auto; font-size: 15px; line-height: 1.6; }
 .draw { overflow-x: auto; background-image: radial-gradient(var(--dot) 1px, transparent 1.3px); background-size: 20px 20px; }
 .draw svg { display: block; width: 100%; min-width: 660px; max-height: 560px; }
@@ -171,6 +173,10 @@ section.block { margin-top: 26px; }
 .duo section.block { margin: 0; min-width: 0; display: grid; grid-template-rows: subgrid; grid-row: span 3; row-gap: 0; }
 .duo section.block > div { grid-row: 3; min-width: 0; } /* charts in a row start level */
 .duo .lead { max-width: 60ch; }
+@media (min-width: 1240px) { /* five charts: gain and phase lead, the rest share a row */
+  .duo.five { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .duo.five > * { grid-column: span 2; } .duo.five > :nth-child(-n+2) { grid-column: span 3; }
+}
 
 .plot { background: var(--surface); border-radius: 8px; padding: 12px 12px 6px; }
 .plot svg { display: block; width: 100%; touch-action: pan-y; }
@@ -212,6 +218,18 @@ footer { color: var(--ink-2); font-size: 15px; margin-top: 40px; max-width: 80ch
   .readout { padding: 10px 16px; min-height: 76px; align-content: start; }
   .replay { flex-wrap: wrap; padding: 12px 16px 14px; }
   .replay output { min-width: 0; width: 100%; text-align: left; }
+}
+@media (max-width: 560px) { /* row names get their own line, so every column fits */
+  .stack, .stack tbody { display: block; }
+  .stack tr { display: grid; grid-template-columns: var(--cols); column-gap: 6px; padding: 7px 0; border-bottom: 1px solid var(--line); }
+  .stack tr:last-child { border-bottom: 0; }
+  .stack th, .stack td { padding: 1px 0; border: 0; font-size: 15px; }
+  .stack th { white-space: normal; align-self: end; }
+  .block > .scroll .stack th:first-child { display: none; }
+  .block > .scroll .stack td:first-child { grid-column: 1 / -1; position: static; background: none; padding: 0; font-weight: 600; }
+  .block > .scroll .stack.ends td:first-child { grid-area: 1 / 1 / 2 / -2; }
+  .stack.ends td:last-child { grid-area: 1 / -2 / 2 / -1; } .stack.ends th:last-child { display: none; }
+  .copy pre { padding-top: 48px; }
 }
 @media (max-width: 480px) { .tabs { gap: 0; justify-content: space-between; } }
 </style>
@@ -268,10 +286,10 @@ footer { color: var(--ink-2); font-size: 15px; margin-top: 40px; max-width: 80ch
     <div id="results" role="tabpanel"></div>
     <section class="own" id="own" hidden>
       <div><h2>Size your own</h2><p>These are saved runs. The app runs on your computer, because it needs ngspice. Setup covers Linux with apt and macOS with Homebrew.</p></div>
-      <pre tabindex="0" aria-label="Commands to install and start"><code>git clone https://github.com/Hopexist/Circuit-Sizer
+      <div class="copy"><pre tabindex="0" aria-label="Commands to install and start"><code>git clone https://github.com/Hopexist/Circuit-Sizer
 cd Circuit-Sizer
 ./scripts/setup.sh
-.venv/bin/circuit-sizer ui</code></pre>
+.venv/bin/circuit-sizer ui</code></pre><button class="quiet" type="button" id="copy" hidden>Copy</button></div>
     </section>
     <footer>Every number here comes from ngspice. <span id="models"></span></footer>
   </main>
@@ -318,6 +336,7 @@ const show = (key, v) => {
   if (key === "noise_v") return eng(v, "V rms");
   return num(v * M[key].k) + " " + M[key].unit;
 };
+const role = q => q.role.replace(/^[A-Z](?=[a-z])/, c => c.toLowerCase()); /* "P cascode" keeps its P */
 const um = v => (v * 1e6).toFixed(2);
 const meets = (key, v, target) => M[key].dir === "min" ? v >= target : v <= target;
 
@@ -393,7 +412,7 @@ LAYOUT.folded = {
 };
 const scale = (v, lo, hi, a, b) => a + (b - a) * Math.min(1, Math.max(0, Math.log(v / lo) / Math.log(hi / lo)));
 
-function mos(d, [x, y, side], op) {
+function mos(d, [x, y, side], sized) {
   const half = scale(d.w, 0.42e-6, 100e-6, 7, 32), thick = scale(d.l, 0.18e-6, 2e-6, 3, 13);
   const ch = x + side * 11, gate = ch + side * (thick / 2 + 5), lead = half - 3;
   const p = d.kind === "pch", src = p ? -1 : 1;
@@ -401,7 +420,7 @@ function mos(d, [x, y, side], op) {
   const ay = y + src * lead, tipX = p ? ch - side * thick / 2 : x, back = p ? tipX - side * 8 : tipX + side * 8;
   const lx = x - side * 12, anchor = side > 0 ? "end" : "start";
   const kind = d.kind === "pch" ? "pch" : "nch";
-  const about = `${d.name} ${um(d.w)} / ${um(d.l)}, ${d.role.toLowerCase()}, width over length in µm`;
+  const about = sized ? `${d.name} ${um(d.w)} / ${um(d.l)}, ${role(d)}, width over length in µm` : `${d.name}, ${role(d)}`;
   return `<g class="dev" tabindex="0" role="button" aria-pressed="false" aria-label="${esc(about)}" data-dev="${esc(d.name)}">
     <rect class="halo" x="${x - 42}" y="${y - 38}" width="84" height="76" rx="8"/>
     <path class="wire" d="M${x} ${y - 36}V${y - lead}H${ch}M${x} ${y + 36}V${y + lead}H${ch}M${gate} ${y}H${x + side * 36}"/>
@@ -409,30 +428,30 @@ function mos(d, [x, y, side], op) {
     <path class="gate" stroke-width="3" d="M${gate} ${y - half}V${y + half}"/>
     <path class="${kind}f" d="M${tipX} ${ay}L${back} ${ay - 4.5}V${ay + 4.5}Z"/>
     <text class="nm" x="${lx}" y="${y - 3}" text-anchor="${anchor}">${esc(d.name)}</text>
-    <text class="dim" x="${lx}" y="${y + 15}" text-anchor="${anchor}">${um(d.w)} / ${um(d.l)}</text></g>`;
+    <text class="dim" x="${lx}" y="${y + 15}" text-anchor="${anchor}">${sized ? `${um(d.w)} / ${um(d.l)}` : ""}</text></g>`;
 }
-function drawSchematic(d) {
-  const r = run(), L = LAYOUT[r.problem.topology], s = d.sizes;
+function drawSchematic(d, r = run()) {
+  const L = LAYOUT[r.problem.topology], s = d.sizes;
   let g = L.wires.map(w => `<path class="wire" d="${w}"/>`).join("");
   g += L.dots.map(([x, y]) => `<circle class="node" cx="${x}" cy="${y}" r="3.2"/>`).join("");
   const [ix, iy] = L.source;
   g += `<circle class="wire" cx="${ix}" cy="${iy}" r="16" style="fill:var(--canvas)"/><path class="wire" d="M${ix} ${iy - 8}V${iy + 7}M${ix - 4} ${iy + 2}L${ix} ${iy + 8}L${ix + 4} ${iy + 2}"/>
-    <text class="dim" x="${ix + 24}" y="${iy + 5}">${eng(s.Ibias, "A")}</text>`;
+    <text class="dim" x="${ix + 24}" y="${iy + 5}">${s ? eng(s.Ibias, "A") : ""}</text>`;
   const cap = (x, y, vertical) => vertical
     ? `<path class="wire" stroke-width="3" d="M${x - 14} ${y - 6}H${x + 14}M${x - 14} ${y + 6}H${x + 14}"/>`
     : `<path class="wire" d="M${x - 6} ${y - 14}V${y + 14}M${x + 6} ${y - 14}V${y + 14}"/>`;
   if (L.rz) {
     const [x, y] = L.rz, [cx, cy] = L.cc;
-    g += `<path class="wire" d="M${x} ${y}l4 -8l8 16l8 -16l8 16l8 -16l8 16l8 -8"/><text class="nm" x="${x + 26}" y="${y + 30}" text-anchor="middle">Rz</text><text class="dim" x="${x + 26}" y="${y + 48}" text-anchor="middle">${eng(s.Rz, "Ω")}</text>`;
-    g += cap(cx, cy) + `<text class="nm" x="${cx}" y="${cy + 30}" text-anchor="middle">Cc</text><text class="dim" x="${cx}" y="${cy + 48}" text-anchor="middle">${eng(s.Cc, "F")}</text>`;
+    g += `<path class="wire" d="M${x} ${y}l4 -8l8 16l8 -16l8 16l8 -16l8 16l8 -8"/><text class="nm" x="${x + 26}" y="${y + 30}" text-anchor="middle">Rz</text><text class="dim" x="${x + 26}" y="${y + 48}" text-anchor="middle">${s ? eng(s.Rz, "Ω") : ""}</text>`;
+    g += cap(cx, cy) + `<text class="nm" x="${cx}" y="${cy + 30}" text-anchor="middle">Cc</text><text class="dim" x="${cx}" y="${cy + 48}" text-anchor="middle">${s ? eng(s.Cc, "F") : ""}</text>`;
   }
   const [lx, ly] = L.cl;
   g += cap(lx, ly, true) + `<text class="nm" x="${lx + 20}" y="${ly - 8}" text-anchor="start"></text><text class="dim" x="${lx - 20}" y="${ly + 5}" text-anchor="end">${eng(r.problem.cl, "F")}</text>`;
   g += L.text.map(([t, x, y, a]) => `<text class="nm" x="${x}" y="${y}" text-anchor="${a}">${t}</text>`).join("");
   g += `<text class="nm" x="74" y="45" text-anchor="end">${num(r.problem.vdd)} V</text><text class="nm" x="74" y="${(L.ground || 480) + 5}" text-anchor="end">0 V</text>`;
-  g += d.devices.map(dev => L.at[dev.name] ? mos(dev, L.at[dev.name]) : "").join("");
+  g += d.devices.map(dev => L.at[dev.name] ? mos(dev, L.at[dev.name], s) : "").join("");
   const held = $("draw").contains(document.activeElement) && document.activeElement.dataset.dev;
-  $("draw").innerHTML = `<svg viewBox="${L.box.join(" ")}" class="${L.wide ? "wide" : ""}" role="group" aria-label="${esc(r.problem.title)} schematic. Symbol height follows W and thickness follows L, on a log scale.">${g}</svg>`;
+  $("draw").innerHTML = `<svg viewBox="${L.box.join(" ")}" class="${L.wide ? "wide" : ""}" role="group" aria-label="${esc(r.problem.title)} schematic.${s ? " Symbol height follows W and thickness follows L, on a log scale." : ""}">${g}</svg>`;
   $("draw").querySelectorAll(".dev").forEach(el => {
     const name = el.dataset.dev;
     el.addEventListener("pointerenter", e => { if (e.pointerType === "mouse") { readout(d, name); mark(name); } });
@@ -446,8 +465,8 @@ function drawSchematic(d) {
 /* one line under the drawing: the transistor under the pointer, or the one picked by click, tap or key */
 function readout(d, name) {
   const q = d.devices.find(x => x.name === name), op = q && d.nominal && d.nominal.op[name];
-  const text = !q ? "Pick a transistor to see its size and bias."
-    : `<b>${esc(q.name)} ${esc(q.role.toLowerCase())}</b><span>W ${um(q.w)} µm</span><span>L ${um(q.l)} µm</span>` + (op ? `<span>${eng(op.id, "A")}</span><span>gm ${eng(op.gm, "S")}</span><span>gm/Id ${(op.gm / op.id).toFixed(1)} /V</span><span>${Math.round((op.vds - op.vdsat) * 1000)} mV headroom</span>` : "");
+  const text = !q ? d.sizes ? "Pick a transistor to see its size and bias." : "Sizes appear here as the search finds them."
+    : `<b>${esc(q.name)} ${esc(role(q))}</b>` + (!d.sizes ? "" : `<span>W ${um(q.w)} µm</span><span>L ${um(q.l)} µm</span>` + (op ? `<span>${eng(op.id, "A")}</span><span>gm ${eng(op.gm, "S")}</span><span>gm/Id ${(op.gm / op.id).toFixed(1)} /V</span><span>${Math.round((op.vds - op.vdsat) * 1000)} mV headroom</span>` : ""));
   if (state.said !== text) $("readout").innerHTML = state.said = text; /* a repeat would be read aloud again */
 }
 function pick(d, name) {
@@ -477,6 +496,7 @@ function drawMargins(d) {
     <ul>${keys.map(row).join("")}</ul>
     ${keys.length ? `<div class="scale" aria-hidden="true"><span>50%+ short</span><span>target</span><span>50%+ spare</span></div>` : ""}
     <div class="facts">${specs.power_w == null ? `<p><span>Power</span><b>${show("power_w", d.nominal && d.nominal.power_w)}</b></p>` : ""}
+      ${specs.area_m2 == null ? `<p><span>Active area</span><b>${show("area_m2", d.nominal && d.nominal.area_m2)}</b></p>` : ""}
       ${mc ? `<p><span>Pass with random mismatch</span><b>${mc.passed} of ${mc.samples}</b></p>` : ""}</div>`;
   $("margins").querySelectorAll("[data-spec]").forEach(el => {
     const k = el.dataset.spec, line = (name, v) => v == null ? "" : `<br>${name} <b>${show(k, v)}</b>, ${Math.abs(past(k, v, specs[k]) * 100).toFixed(0)}% ${past(k, v, specs[k]) < 0 ? "short" : "spare"}`;
@@ -597,7 +617,7 @@ function specTable(d) {
     const bad = v != null && specs[k] != null && !meets(k, v, specs[k]);
     return `<td class="${cls}${bad ? " miss" : ""}">${bad ? "✕ " : ""}${show(k, v)}</td>`;
   };
-  return `<section class="block"><h2>All results</h2><div class="scroll" tabindex="0" role="region" aria-label="All results"><table>
+  return `<section class="block"><h2>All results</h2><div class="scroll" tabindex="0" role="region" aria-label="All results"><table class="stack" style="--cols:1fr 1fr 1.25fr 1.1fr">
     <tr><th><span class="vh">Metric</span></th><th>${fin ? "Sized" : "This step"}</th><th>Worst corner</th><th>Target</th><th>Hand calculation</th></tr>
     ${Object.keys(M).filter(k => specs[k] != null || (d.nominal && d.nominal[k] != null)).map(k => `<tr><td>${M[k].label}</td>${cell(k, d.nominal && d.nominal[k], "main")}${cell(k, fin ? worst(r, k) : null)}<td>${specs[k] != null ? (M[k].dir === "min" ? "at least " : "at most ") + show(k, specs[k]) : "–"}</td>${cell(k, h && h[k])}</tr>`).join("")}
   </table></div></section>`;
@@ -605,7 +625,7 @@ function specTable(d) {
 function cornerTable(r) {
   const ok = c => c.feasible ? `<span class="ok">✓ Pass</span>` : `<span class="miss">✕ Miss</span>`;
   const extra = Object.keys(r.problem.specs).filter(k => M[k].more && k !== "power_w" && k !== "area_m2");
-  return `<section class="block"><h2>Corners</h2><p class="lead">Slow and fast silicon, −40 to 125 °C, supply ±10%, on-chip R and C shifted too.</p><div class="scroll" tabindex="0" role="region" aria-label="Corners"><table>
+  return `<section class="block"><h2>Corners</h2><p class="lead">Slow and fast silicon, −40 to 125 °C, supply ±10%, on-chip R and C shifted too.</p><div class="scroll" tabindex="0" role="region" aria-label="Corners"><table class="stack ends" style="--cols:repeat(${5 + extra.length}, 1fr)">
     <tr><th><span class="vh">Corner</span></th><th>Gain</th><th>Bandwidth</th><th>Margin</th><th>Slew</th>${extra.map(k => `<th>${M[k].label}</th>`).join("")}<th>Power</th><th><span class="vh">Result</span></th></tr>
     ${r.corners.map(c => `<tr><td>${esc(c.name)}</td>${["gain_db", "gbw_hz", "pm_deg", "slew_v_s", ...extra, "power_w"].map(k => { const v = c.metrics && c.metrics[k], t = r.problem.specs[k]; return `<td class="${v != null && t != null && !meets(k, v, t) ? "miss" : ""}">${show(k, v)}</td>`; }).join("")}<td>${ok(c)}</td></tr>`).join("")}
   </table></div></section>`;
@@ -627,9 +647,9 @@ function sensitivityTable(r) {
   </table></div></section>`;
 }
 function deviceTable(d) {
-  return `<section class="block"><h2>Devices</h2><p class="lead">Weak inversion gives the most gain per microamp; strong inversion is faster and smaller. Headroom is voltage left before the device drops out of saturation.</p><div class="scroll" tabindex="0" role="region" aria-label="Devices"><table>
+  return `<section class="block"><h2>Devices</h2><p class="lead">Weak inversion gives the most gain per microamp; strong inversion is faster and smaller. Headroom is voltage left before the device drops out of saturation.</p><div class="scroll" tabindex="0" role="region" aria-label="Devices"><table class="stack" style="--cols:1.1fr 1fr 1fr 1fr 1.1fr 1.1fr">
     <tr><th><span class="vh">Device</span></th><th>W</th><th>L</th><th>Current</th><th>gm/Id</th><th>Inversion</th><th>Headroom</th></tr>
-    ${d.devices.map(q => { const op = d.nominal && d.nominal.op[q.name]; return `<tr data-row="${esc(q.name)}"><td>${esc(q.name)} ${esc(q.role.toLowerCase())}</td><td>${um(q.w)} µm</td><td>${um(q.l)} µm</td><td>${op ? eng(op.id, "A") : "–"}</td><td>${op ? (op.gm / op.id).toFixed(1) + " /V" : "–"}</td><td>${op ? inversion(op.gm / op.id) : "–"}</td><td>${op ? Math.round((op.vds - op.vdsat) * 1000) + " mV" : "–"}</td></tr>`; }).join("")}
+    ${d.devices.map(q => { const op = d.nominal && d.nominal.op[q.name]; return `<tr data-row="${esc(q.name)}"><td>${esc(q.name)} ${esc(role(q))}</td><td>${um(q.w)} µm</td><td>${um(q.l)} µm</td><td>${op ? eng(op.id, "A") : "–"}</td><td>${op ? (op.gm / op.id).toFixed(1) + " /V" : "–"}</td><td>${op ? inversion(op.gm / op.id) : "–"}</td><td>${op ? Math.round((op.vds - op.vdsat) * 1000) + " mV" : "–"}</td></tr>`; }).join("")}
   </table></div>${isFinal() ? `<div class="row"><button class="quiet" type="button" id="getNet">Download netlist</button><button class="quiet" type="button" id="getRun">Download run</button></div>` : ""}</section>`;
 }
 /* top view of each transistor at one scale. Wide devices are folded into fingers, as they are when laid out */
@@ -701,16 +721,24 @@ function sweepChart() {
     series: [{ name: "Power (µW)", color: "var(--s1)", pts: c, dots: 5, note: p => p[2] ? "" : "<br>Targets not met" }], at: c.find(p => Math.abs(p[0] * 1e6 / r.problem.specs.gbw_hz - 1) < 1e-6),
     key: c.every(p => p[2]) ? "" : `<div class="key"><span><i class="dot" style="background:var(--s1)"></i>Targets met</span><span><i class="dot"></i>Not met</span></div>` });
 }
+/* before there is a design, draw the chosen amplifier without sizes */
+function preview(r) {
+  const p = r ? r.problem : state.info && { topology: F.topology.value, cl: (Number(F.cl.value) || 0) / 1e12, vdd: Number(F.vdd.value) || 0 }, top = p && state.info.topologies[p.topology];
+  if (!top) return false;
+  drawSchematic({ devices: top.devices.map(q => ({ ...q, w: 6e-6, l: 0.6e-6 })) }, { problem: { ...p, title: top.title } });
+  return true;
+}
 function render() {
   hideTip();
-  const r = run(), have = r && r.history.length;
-  $("replay").hidden = !have;
+  const r = run(), have = r && r.history.length, blank = !have && preview(r);
+  $("replay").hidden = $("margins").hidden = !have;
+  $("stage").classList.toggle("preview", !!blank);
+  $("stage").hidden = !have && !blank; $("tabs").hidden = !have;
   if (!r) {
     $("headline").textContent = "Set your targets and size an amplifier";
     $("subline").textContent = "Thousands of candidate circuits are simulated in ngspice. The best one appears here as it improves.";
-    $("stage").hidden = $("tabs").hidden = true; $("results").innerHTML = ""; return;
+    $("results").innerHTML = ""; return;
   }
-  $("stage").hidden = $("tabs").hidden = !have;
   headline();
   if (!have) { $("results").innerHTML = ""; return; }
   const d = design(), e = entry(), fin = isFinal();
@@ -724,7 +752,7 @@ function render() {
   const aim = M[r.problem.objective], n = d.nominal;
   const later = `<p class="lead" style="margin-top:26px">Corners and mismatch are checked on the finished design.${r.live ? "" : " Move the slider to the end to see them."}</p>`;
   const panel = {
-    performance: () => `<div class="duo">
+    performance: () => `<div class="duo${fin && r.step && n && n.noise && n.rejection ? " five" : ""}">
       <section class="block"><h2>Gain (dB)</h2><p class="lead">${n ? `Holds ${show("gain_db", n.gain_db)} up to ${eng(n.bw_hz, "Hz")}, then falls to unity at ${show("gbw_hz", n.gbw_hz)}.` : ""}</p><div class="plot" id="gain"></div></section>
       <section class="block"><h2>Phase</h2><p class="lead">${n ? `${show("pm_deg", n.pm_deg)} of margin where gain reaches unity, circled.` : ""}</p><div class="plot" id="phase"></div></section>
       ${r.step && fin ? `<section class="block"><h2>Step response (V)</h2><p class="lead">Wired as a follower. Rises at ${show("slew_v_s", r.step.slew_rise_v_s)}, falls at ${show("slew_v_s", r.step.slew_fall_v_s)}, overshoots ${(r.step.overshoot * 100).toFixed(1)}%, settles to 1% in ${eng(r.step.settle_s, "s")}.</p><div class="plot" id="step-plot"></div></section>` : ""}
@@ -741,6 +769,8 @@ function render() {
     </div>`,
   };
   $("results").innerHTML = panel[state.tab]();
+  /* the phone layout changes display, which would otherwise drop the table roles */
+  $("results").querySelectorAll(".stack").forEach(t => { t.setAttribute("role", "table"); t.querySelectorAll("tr, th, td").forEach(c => c.setAttribute("role", { TR: "row", TH: "columnheader", TD: "cell" }[c.tagName])); });
   charts(d);
   open.forEach(id => { const x = $(id); if (x) x.querySelector("details").open = true; });
   document.querySelectorAll("tr[data-row]").forEach(tr => {
@@ -879,6 +909,13 @@ async function startSweep() {
 }
 
 /* theme and start */
+if (navigator.clipboard) {
+  $("copy").hidden = false;
+  $("copy").onclick = async () => {
+    try { await navigator.clipboard.writeText($("own").querySelector("code").textContent); $("copy").textContent = "Copied"; } catch { $("copy").textContent = "Select and copy by hand"; }
+    setTimeout(() => { $("copy").textContent = "Copy"; }, 2000);
+  };
+}
 const dark = () => document.documentElement.dataset.theme ? document.documentElement.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
 const themeLabel = () => { $("theme").textContent = dark() ? "Light theme" : "Dark theme"; };
 const keep = { get: () => { try { return localStorage.getItem("theme"); } catch { return null; } }, set: v => { try { localStorage.setItem("theme", v); } catch { /* private window */ } } };
@@ -901,7 +938,8 @@ addEventListener("scroll", hideTip, { passive: true });
   $("topology").innerHTML = Object.entries(titles).map(([k, t]) => `<option value="${esc(k)}">${esc(t)}</option>`).join("");
   const kits = state.info ? state.info.processes : { generic180: { title: "Generic 180 nm", installed: true }, sky130: { title: "SkyWater SKY130", installed: true } };
   $("process").innerHTML = Object.entries(kits).map(([k, p]) => `<option value="${esc(k)}"${p.installed ? "" : " disabled"}>${esc(p.title)}${p.installed ? "" : ", run circuit-sizer get-sky130"}</option>`).join("");
-  $("topology").onchange = () => { const t = state.info && state.info.topologies[F.topology.value]; if (t) fill({ topology: F.topology.value, specs: t.specs, cl: t.cl, vdd: 1.8, objective: F.objective.value, process: F.process.value }); };
+  $("topology").onchange = () => { const t = state.info && state.info.topologies[F.topology.value]; if (t) fill({ topology: F.topology.value, specs: t.specs, cl: t.cl, vdd: 1.8, objective: F.objective.value, process: F.process.value }); if (!run()) render(); };
+  $("form").addEventListener("input", e => { if (!run() && ["cl", "vdd"].includes(e.target.name)) render(); });
   if (state.info) { $("topology").onchange(); F.effort.value = "quick"; }
   else if (state.runs.length) $("own").hidden = $("intro").hidden = false;
   const link = location.hash.match(/^#(\d+)-(\w+)$/);
