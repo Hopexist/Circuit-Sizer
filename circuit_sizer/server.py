@@ -120,10 +120,16 @@ def parse_request(body: dict) -> Job:
     return Job(problem, bool(body.get("robust", True)), effort, seed)
 
 
+def devices(topology) -> list[dict]:
+    """Names, kinds and roles only: enough to draw the schematic before anything is sized."""
+    circuit = topology.build({v.name: v.lo for v in topology.variables})
+    return [{"name": d.name, "kind": d.kind, "role": d.role} for d in circuit.devices]
+
+
 def info() -> dict:
     return {
         "ngspice": shutil.which("ngspice") is not None,
-        "topologies": {k: {"title": t.title, "specs": t.defaults, "cl": t.cl}
+        "topologies": {k: {"title": t.title, "specs": t.defaults, "cl": t.cl, "devices": devices(t)}
                        for k, t in TOPOLOGIES.items()},
         "processes": {k: {"title": p.title, "note": p.note, "installed": p.available()} for k, p in PROCESSES.items()},
         "metrics": {k: {"label": m[0], "direction": m[1]} for k, m in METRICS.items()},
