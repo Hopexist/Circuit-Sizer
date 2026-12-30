@@ -68,7 +68,7 @@ form fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
 select { width: 100%; background: var(--surface); border: 1px solid var(--axis); border-radius: 6px; padding: 8px; }
 .check { display: flex; gap: 9px; align-items: baseline; margin: 12px 0; }
 fieldset:disabled .box, fieldset:disabled select { background: none; border-color: var(--line); }
-.gap { margin-top: 20px; }
+.gap { margin-top: 14px; }
 .side details { font-size: inherit; padding: 4px 0; }
 .side details .field:first-child { margin-top: 10px; }
 .side details .field { color: var(--ink); }
@@ -159,6 +159,7 @@ fieldset:disabled .box, fieldset:disabled select { background: none; border-colo
 .dev:hover .halo, .dev[aria-pressed="true"] .halo, .dev.on .halo { fill: var(--pick); }
 tr[data-row]:hover td { background: var(--pick); }
 .replay { display: flex; align-items: center; gap: 14px; padding: 12px 18px 14px; border-top: 1px solid var(--line); }
+.replay .quiet { white-space: nowrap; }
 .replay input { flex: 1; min-width: 80px; accent-color: var(--action); height: 24px; }
 .replay output { min-width: 19em; text-align: right; color: var(--ink-2); font-variant-numeric: tabular-nums; }
 
@@ -203,7 +204,12 @@ footer { color: var(--ink-2); font-size: 15px; margin-top: 40px; max-width: 80ch
 
 @media (max-width: 1240px) { .live .stage { grid-template-columns: minmax(0, 1fr); } .live .margins { border-left: 0; border-top: 1px solid var(--line); } }
 @media (max-width: 1240px) { .beside, .beside.even { grid-template-columns: minmax(0, 1fr); } }
+@media (min-width: 561px) and (max-width: 1000px) { /* form on top in two columns, so the drawing gets the full width */
+  .side fieldset { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: repeat(3, auto) 1fr; gap: 0 32px; }
+  .side fieldset > * { grid-column: 1; } .side fieldset > .gap:last-child { grid-column: 2; grid-row: 1 / span 4; margin-top: 0; }
+}
 @media (max-width: 1000px) {
+  .shell.live { grid-template-columns: minmax(0, 1fr); } .side { margin-bottom: 28px; }
   .stage { grid-template-columns: minmax(0, 1fr); }
   .margins { border-left: 0; border-top: 1px solid var(--line); }
 }
@@ -249,6 +255,11 @@ footer { color: var(--ink-2); font-size: 15px; margin-top: 40px; max-width: 80ch
 }
 @media (max-width: 480px) { #theme span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } .tabs { gap: 0; justify-content: space-between; } .tabs button { padding: 10px 2px; font-size: 16px; } }
 
+.about { color: var(--ink-2); font-size: 15px; line-height: 1.35; margin: -2px 0 0; }
+.stale { font-size: 15px; line-height: 1.8; margin: 8px 0 0; } .stale .quiet { padding: 2px 8px; }
+.terms { margin-top: 12px; font-size: 16px; } .terms summary { cursor: pointer; }
+.terms dl { margin: 8px 0 0; columns: 340px; column-gap: 32px; } .terms dl div { break-inside: avoid; padding-bottom: 10px; }
+.terms dt { color: var(--ink); font-weight: 600; } .terms dd { margin: 0; line-height: 1.35; }
 .nb { white-space: nowrap; }
 .runs .drop { padding: 7px 9px; margin-left: -4px; }
 .notice:not(:empty) { margin-bottom: 14px; } .notice .quiet { padding: 3px 10px; margin-left: 6px; }
@@ -291,7 +302,8 @@ footer { color: var(--ink-2); font-size: 15px; margin-top: 40px; max-width: 80ch
   <form class="side" id="form" aria-label="Targets" novalidate hidden>
     <h2>Targets</h2>
     <fieldset id="fields">
-      <label class="field wide"><span>Amplifier</span><select name="topology" id="topology"></select></label>
+      <label class="field wide"><span>Amplifier</span><select name="topology" id="topology" aria-describedby="about"></select></label>
+      <p class="about" id="about"></p>
       <div class="gap" id="specs"></div>
       <details id="more"><summary>More targets</summary><div id="moreSpecs"></div></details>
       <div class="gap">
@@ -307,6 +319,7 @@ footer { color: var(--ink-2); font-size: 15px; margin-top: 40px; max-width: 80ch
       </div>
     </fieldset>
     <button class="go" id="go" type="submit">Size this amplifier</button>
+    <p class="stale" id="stale" hidden>These settings differ from the design shown. <button class="quiet" type="button" id="reset">Put them back</button></p>
     <p class="note" id="note" role="status"></p>
   </form>
   <main id="main">
@@ -325,6 +338,7 @@ footer { color: var(--ink-2); font-size: 15px; margin-top: 40px; max-width: 80ch
       </div>
       <section class="margins" id="margins" aria-label="Distance from each target"></section>
     </div>
+    <details class="terms" id="means"><summary>What these numbers mean</summary><dl id="terms"></dl></details>
     <div class="tabs" id="tabs" role="tablist" aria-label="Details">
       <button type="button" role="tab" id="tab-performance" aria-controls="results">Performance</button>
       <button type="button" role="tab" id="tab-robustness" aria-controls="results">Robustness</button>
@@ -362,6 +376,24 @@ const M = {
   noise_v:  { label: "Input noise",          dir: "max", unit: "µV rms", k: 1e6, more: true },
   power_w:  { label: "Power",                dir: "max", unit: "µW",   k: 1e6, more: true },
   area_m2:  { label: "Active area",          dir: "max", unit: "µm²",  k: 1e12, more: true },
+};
+/* plain-language meanings, for readers new to amplifiers */
+const MEANS = {
+  gain_db: "How much the amplifier multiplies a slow signal. Every 20 dB is ten times more, so 60 dB is 1,000 times.",
+  gbw_hz: "The frequency where the gain has fallen to one. Higher means it can handle faster signals.",
+  pm_deg: "How far it is from oscillating when its output is fed back to its input. 60° is a common, comfortable choice.",
+  slew_v_s: "The fastest the output voltage can move on a large step.",
+  cmrr_db: "How well it ignores a signal that appears on both inputs at once.",
+  psrr_db: "How well it ignores ripple on the supply.",
+  range_v: "The span of input voltages over which it still works.",
+  noise_v: "The random voltage it adds, as if it were present at the input.",
+  power_w: "Drawn from the supply with no signal.",
+  area_m2: "Chip area of the transistor gates and the capacitor inside, if there is one.",
+};
+const ABOUT = {
+  miller: "High gain in two stages, kept stable by a capacitor inside.",
+  ota: "Simple and fast for its power, with modest gain.",
+  folded: "High gain in one stage, kept stable by its load.",
 };
 const AIMS = { power_w: "Lowest power", area_m2: "Smallest area", gbw_hz: "Highest bandwidth", gain_db: "Highest gain" };
 const num = (v, d = 3) => {
@@ -555,6 +587,11 @@ function drawMargins(d) {
     <div class="facts">${specs.power_w == null ? `<p><span>Power</span><b>${show("power_w", d.nominal && d.nominal.power_w)}</b></p>` : ""}
       ${specs.area_m2 == null ? `<p><span>Active area</span><b>${show("area_m2", d.nominal && d.nominal.area_m2)}</b></p>` : ""}
       ${mc ? `<p><span>Pass with random mismatch</span><b>${mc.passed} of ${mc.samples}</b></p>` : ""}</div>`;
+  $("terms").innerHTML = `<div><dt>${esc(r.problem.title)}</dt><dd>${ABOUT[r.problem.topology]}</dd></div>
+      ${keys.concat(["power_w", "area_m2"].filter(k => specs[k] == null)).map(k => `<div><dt>${M[k].label}</dt><dd>${MEANS[k]}</dd></div>`).join("")}
+      ${fin && r.corners ? "<div><dt>Worst corner</dt><dd>The least favourable of five mixes of silicon speed, temperature and supply voltage.</dd></div>" : ""}
+      ${mc ? "<div><dt>Random mismatch</dt><dd>No two transistors come out identical. These copies were simulated with typical random differences.</dd></div>" : ""}
+      ${h ? "<div><dt>Hand calculation</dt><dd>The textbook estimate the search started from, simulated the same way.</dd></div>" : ""}`;
   $("margins").querySelectorAll("[data-spec]").forEach(el => {
     const k = el.dataset.spec, line = (name, v) => v == null ? "" : `<br>${name} <b>${show(k, v)}</b>, ${Math.abs(past(k, v, specs[k]) * 100).toFixed(0)}% ${past(k, v, specs[k]) < 0 ? "short" : "spare"}`;
     el.addEventListener("pointermove", e => showTip(M[k].label + line(fin ? "Sized" : "This step", d.nominal && d.nominal[k]) + line("Worst corner", fin ? worst(r, k) : null) + line("Hand calculation", h && h[k]), e.clientX, e.clientY));
@@ -837,7 +874,7 @@ function preview(r) {
 function render() {
   hideTip();
   const r = run(), have = r && r.history.length, blank = !have && preview(r);
-  $("replay").hidden = $("margins").hidden = !have;
+  $("replay").hidden = $("margins").hidden = $("means").hidden = !have;
   $("stage").classList.toggle("preview", !!blank);
   $("stage").hidden = !have && !blank; $("tabs").hidden = !have;
   if (!r) {
@@ -909,14 +946,14 @@ const baked = new Set(state.runs), removable = r => !baked.has(r) && !r.live && 
 function removeRun() {
   const at = state.at, r = run(), name = runName(at), keep = on => { if (r.job) api(`/api/jobs/${r.job}/${on ? "show" : "hide"}`, {}).catch(err => say(err.message, true)); };
   stopPlay(); state.runs.splice(at, 1); state.other = null; keep(false);
-  if (state.runs.length) select(Math.min(at, state.runs.length - 1)); else { state.at = 0; tabs(); render(); }
+  if (state.runs.length) select(Math.min(at, state.runs.length - 1)); else { state.at = 0; tabs(); render(); checkStale(); }
   $("notice").innerHTML = `Removed ${esc(name)}. <button class="quiet" type="button" id="undo">Undo</button>`;
   $("undo").onclick = () => { state.runs.splice(at, 0, r); state.other = null; keep(true); select(at); $("runs").querySelector("[aria-pressed=true]").focus(); };
   $("undo").focus();
 }
 function select(i) {
   $("notice").textContent = ""; stopPlay(); state.at = i; state.i = Math.max(0, run().history.length - 1);
-  tabs(); fill(run().problem, run()); render(); remember();
+  tabs(); fill(run().problem, run()); state.filled = settings(); checkStale(); render(); remember();
 }
 
 /* the address remembers the example and tab, so a view can be linked to */
@@ -979,6 +1016,13 @@ function fill(p, r) {
   F.cl.value = plain(p.cl * 1e12); F.vdd.value = p.vdd; F.objective.value = p.objective || "power_w"; F.process.value = p.process || "generic180";
   if (r) { F.robust.checked = r.robust; if (r.effort) F.effort.value = r.effort; }
 }
+/* the form can move on while an older design is still on screen */
+const settings = () => JSON.stringify([...F].filter(x => x.name).map(x => x.type === "checkbox" ? x.checked : x.value.trim()));
+function checkStale() {
+  $("about").textContent = ABOUT[F.topology.value] || "";
+  $("stale").hidden = !run() || !!state.job || settings() === state.filled;
+}
+$("reset").onclick = () => { fill(run().problem, run()); say(""); checkStale(); $("go").focus(); };
 function say(text, bad) { $("note").textContent = text; $("note").classList.toggle("problem", !!bad); }
 function readForm() {
   const body = { topology: F.topology.value, specs: {}, objective: F.objective.value, process: F.process.value, effort: F.effort.value, robust: F.robust.checked };
@@ -1001,7 +1045,7 @@ $("reached").onclick = () => {
     const x = v * M[k].k, unit = 10 ** (Math.floor(Math.log10(x)) - 1);
     specs[k] = (M[k].dir === "min" ? Math.floor(x / unit) : Math.ceil(x / unit)) * unit / M[k].k;
   }
-  fill({ ...r.problem, specs }, r); say("The missed targets now ask for what this design reached. Check them, then size again."); $("go").focus();
+  fill({ ...r.problem, specs }, r); say("The missed targets now ask for what this design reached. Check them, then size again."); checkStale(); $("go").focus();
 };
 
 /* live mode */
@@ -1036,9 +1080,9 @@ $("form").onsubmit = async e => {
   } catch (err) { say(err.message, true); }
 };
 async function watch(live) {
-  state.job = live.job; $("bar").value = 0; $("count").textContent = ""; busy(true); say("");
+  state.job = live.job; checkStale(); $("bar").value = 0; $("count").textContent = ""; busy(true); say("");
   try { await follow(live); } catch (err) { say(err.message, true); }
-  state.job = null; busy(false); if (run()) headline();
+  state.job = null; busy(false); checkStale(); if (run()) headline();
 }
 /* a reloaded page picks up what the server still holds, running searches included */
 async function restore() {
@@ -1068,6 +1112,7 @@ async function follow(live) {
     if (s.state !== "running") {
       const at = state.runs.indexOf(live); state.runs.splice(at, 1);
       if (state.runs.length) select(Math.max(0, Math.min(state.at, state.runs.length - 1))); else { tabs(); render(); }
+      state.job = null; fill(live.problem, live); checkStale(); /* keep what was asked for, ready to change */
       if (s.state === "failed") throw new Error(s.error);
       return say("Stopped. Nothing was saved.");
     }
@@ -1135,9 +1180,9 @@ addEventListener("scroll", hideTip, { passive: true });
   $("topology").innerHTML = Object.entries(titles).map(([k, t]) => `<option value="${esc(k)}">${esc(t)}</option>`).join("");
   const kits = state.info ? state.info.processes : { generic180: { title: "Generic 180 nm", installed: true }, sky130: { title: "SkyWater SKY130", installed: true } };
   $("process").innerHTML = Object.entries(kits).map(([k, p]) => `<option value="${esc(k)}"${p.installed ? "" : " disabled"}>${esc(p.title)}${p.installed ? "" : ", run circuit-sizer get-sky130"}</option>`).join("");
-  $("topology").onchange = () => { const t = state.info && state.info.topologies[F.topology.value]; if (t) fill({ topology: F.topology.value, specs: t.specs, cl: t.cl, vdd: 1.8, objective: F.objective.value, process: F.process.value }); if (!run()) render(); };
+  $("topology").onchange = () => { const t = state.info && state.info.topologies[F.topology.value]; if (t) fill({ topology: F.topology.value, specs: t.specs, cl: t.cl, vdd: 1.8, objective: F.objective.value, process: F.process.value }); checkStale(); if (!run()) render(); };
   $("form").addEventListener("input", e => { if (!run() && ["cl", "vdd"].includes(e.target.name)) render(); });
-  $("form").addEventListener("input", e => e.target.removeAttribute("aria-invalid"));
+  $("form").addEventListener("input", e => { e.target.removeAttribute("aria-invalid"); checkStale(); });
   let resume;
   if (state.info) {
     $("topology").onchange(); F.effort.value = "quick";

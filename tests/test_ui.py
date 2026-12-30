@@ -27,6 +27,12 @@ def test_page_shows_every_metric():
     assert directions == {k: m[1] for k, m in METRICS.items()}
 
 
+def test_page_explains_every_metric_and_amplifier():
+    for name, keys in (("MEANS", METRICS), ("ABOUT", TOPOLOGIES)):
+        block = re.search(rf"const {name} = \{{(.*?)\n\}};", PAGE, re.DOTALL).group(1)
+        assert set(re.findall(r"^  (\w+): \"", block, re.MULTILINE)) == set(keys)
+
+
 def test_page_works_offline():
     page = re.sub(r"<a href=[^>]*>", "", PAGE)  # a link the reader may follow loads nothing
     assert not re.findall(r"(?:src|href|url)\s*[=(]\s*[\"']?https?:", page)
